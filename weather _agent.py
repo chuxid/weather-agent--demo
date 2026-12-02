@@ -21,14 +21,6 @@ def get_weather(city):
     }
     return weather_data.get(city, "没有这个城市的数据")
 
-def get_weather(city):
-    weather_data = {
-        "北京": "晴，25°C",
-        "上海": "多云，22°C",
-        "温州": "小雨，20°C"
-    }
-    return weather_data.get(city, "没有这个城市的数据")
-
     try:
         response = requests.get(url, params=params, timeout=10)
         data = response.json()
