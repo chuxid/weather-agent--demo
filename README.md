@@ -30,7 +30,7 @@
 - 手写的 `if not msg.tool_calls: break` → `tools_condition` 条件边
 - 手写的 `for tool_call in msg.tool_calls` 执行循环 → `ToolNode(tools)` 自动分发执行
 
-实验：把条件边替换为永远返回 `"tools"` 的函数后，触发 `GraphRecursionError`，验证了终止条件必须显式设计。
+**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`，实现了与手写循环 `range(5)` 等价的显式轮数控制。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。映射行使用 `{"tools": "tools", "__end__": END}` 显式字符串键，避免 `END` 常量作为键时的解析歧义。
 
 ## 踩过的坑
 
@@ -39,4 +39,5 @@
 - **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改回模拟数据以保证流程可稳定演示。真实 API 调用逻辑保留在提交历史中。
 - **API Key 占位符未替换导致 401**：本地运行前需把 `your_deepseek_api_key` 换成真实 Key；推送到 GitHub 前再换回占位符，避免泄露。
 - **本地与远程同时修改同一文件导致合并冲突**：在 GitHub 网页编辑过 `weather _agent.py` 后，本地又加了新工具，`git pull` 时产生冲突。手动删除 `<<<<<<<`、`=======`、`>>>>>>>` 标记、保留需要的代码后，重新 `git add` 和 `git commit` 解决。
-- **GitHub HTTPS 推送连接被重置**：国内网络访问 `github.com:443` 时通时断，报错 `Recv failure: Connection was reset` 或 `Could not connect to server`。改用 SSH over 443（远程地址设为 `ssh://git@ssh.github.com:443/chuxid/weather-agent--demo.git`）后推送稳定。标准 SSH 的 22 端口和 HTTPS 都不稳定时，这是可靠的备选方案。
+- **GitHub HTTPS 推送连接被重置**：国内网络访问 `github.com:443` 时通时断，报错 `Recv failure: Connection was reset` 或 `Could not connect to server`。改用 SSH over 443（远程地址设为 `ssh://git@ssh.github.com:443/chuxid/weather-agent--demo.git`）后推送稳定。
+- **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。补救方式是改回后单独提交一次。教训是提交前用 `git diff` 看一眼改动，避免把临时实验值带进正式版本。
