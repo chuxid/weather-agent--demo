@@ -38,7 +38,7 @@ graph.add_edge(START, "agent")
 
 def limited_tools_condition(state: MessagesState):
     tool_count = sum(1 for m in state["messages"] if m.type == "tool")
-    if tool_count >= 1:
+    if tool_count >= 5:
         print(f"触发上限，返回 END")
         return END
     print(f"未触发上限，返回 tools_condition")
