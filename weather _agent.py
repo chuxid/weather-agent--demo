@@ -7,13 +7,24 @@ def get_current_time(city):
     now = datetime.now()
     return f"{city}的当前时间（本机时区）：{now.strftime('%Y-%m-%d %H:%M:%S')}"
 
+def get_exchange_rate(from_currency, to_currency):
+    rates = {
+        ("USD", "CNY"): 7.25,
+        ("EUR", "CNY"): 7.85,
+        ("JPY", "CNY"): 0.048,
+    }
+    rate = rates.get((from_currency, to_currency))
+    if rate:
+        return f"1 {from_currency} = {rate} {to_currency}"
+    return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
+
 client = OpenAI(
     api_key="your_deepseek_api_key",
     base_url="https://api.deepseek.com/v1"
 )
 
 messages = [
-    {"role": "user", "content": "北京现在几点？天气怎么样？"}
+    {"role": "user", "content": "北京天气怎么样，人民币换欧元汇率是多少"}
 ]
 
 final_answer = None
@@ -25,24 +36,6 @@ def get_weather(city):
         "温州": "小雨，20°C"
     }
     return weather_data.get(city, "没有这个城市的数据")
-
-    try:
-        response = requests.get(url, params=params, timeout=10)
-        data = response.json()
-
-        if data.get("cod") != 200:
-            return f"查询失败：{data.get('message', '未知错误')}"
-
-        weather_desc = data["weather"][0]["description"]
-        temp = data["main"]["temp"]
-        feels_like = data["main"]["feels_like"]
-        humidity = data["main"]["humidity"]
-
-        return f"{city}：{weather_desc}，温度 {temp}°C（体感 {feels_like}°C），湿度 {humidity}%"
-    except requests.exceptions.Timeout:
-        return "天气查询超时，请稍后重试"
-    except Exception as e:
-        return f"天气查询出错：{str(e)}"
 
 tools = [
   {
@@ -76,6 +69,27 @@ tools = [
                     }
                 },
                 "required": ["city"]
+            }
+        }
+    },
+{
+        "type": "function",
+        "function": {
+            "name": "get_exchange_rate",
+            "description": "查询两种货币之间的汇率，比如美元兑人民币",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from_currency": {
+                        "type": "string",
+                        "description": "源货币代码，比如 USD"
+                    },
+                    "to_currency": {
+                        "type": "string",
+                        "description": "目标货币代码，比如 CNY"
+                    }
+                },
+                "required": ["from_currency", "to_currency"]
             }
         }
     }
@@ -115,6 +129,14 @@ for i in range(5):  # 最多循环 5 次，防止死循环
         elif tool_call.function.name == "get_current_time":
             args = json.loads(tool_call.function.arguments)
             result = get_current_time(args["city"])
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": result
+            })
+        elif tool_call.function.name == "get_exchange_rate":
+            args = json.loads(tool_call.function.arguments)
+            result = get_exchange_rate(args["from_currency"], args["to_currency"])
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
