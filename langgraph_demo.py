@@ -34,11 +34,22 @@ def agent_node(state: MessagesState):
 graph = StateGraph(MessagesState)
 graph.add_node("agent", agent_node)
 graph.add_node("tools", ToolNode(tools))  # 一行替代你的工具执行循环
-
 graph.add_edge(START, "agent")
 
+def limited_tools_condition(state: MessagesState):
+    tool_count = sum(1 for m in state["messages"] if m.type == "tool")
+    if tool_count >= 1:
+        print(f"触发上限，返回 END")
+        return END
+    print(f"未触发上限，返回 tools_condition")
+    return tools_condition(state)
+
 # 条件边：有 tool_calls 就去 tools，没有就去 END（对应你的 if not msg.tool_calls: break）
-graph.add_conditional_edges("agent", tools_condition)
+graph.add_conditional_edges(
+    "agent",
+    limited_tools_condition,
+    {"tools": "tools", "__end__": END}
+)
 
 # 工具执行完回到 agent（对应你循环的下一轮迭代）
 graph.add_edge("tools", "agent")
