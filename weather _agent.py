@@ -109,7 +109,10 @@ while True:
     for i in range(5):  # 最多循环 5 次，防止死循环
         response = client.chat.completions.create(
             model="deepseek-chat",
-            messages=messages,
+            messages=[{"role": "system",
+                       "content": "当用户询问汇率但没有指定货币对时，"
+                                  "必须先追问具体货币，不得自行假设或补全。"}]
+                     + messages,
             tools=tools
         )
 
