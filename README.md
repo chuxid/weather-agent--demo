@@ -4,15 +4,15 @@
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。Agent 支持多轮对话，`messages` 跨轮保留，能理解“那上海呢”这类指代，并对过长的历史做裁剪以缓解上下文干扰。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史做裁剪以缓解上下文干扰。
 
 当前 `get_weather` 和 `get_exchange_rate` 使用模拟数据，真实 API 调用逻辑保留在提交历史中。
 
 ## 怎么运行
 
-1. 安装依赖：`pip install openai`
+1. 安装依赖：`pip install openai`（LangGraph 版还需 `pip install langgraph langchain-openai`）
 2. 将代码中的 `your_deepseek_api_key` 替换为真实的 DeepSeek API Key
-3. 运行 `weather _agent.py`，输入问题后回车；输入 `exit` 退出
+3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
 
 ## 技术点
 
@@ -28,13 +28,15 @@
 
 ## LangGraph 对照实现
 
-`langgraph_demo.py` 用 LangGraph 复现了同样的双工具 Agent，用于对照手写循环与框架封装的差异：
+`langgraph_demo.py` 用 LangGraph 复现了同样的 Agent，用于对照手写循环与框架封装的差异：
 
 - 手写的 `messages` 列表 → `MessagesState` 自动管理状态
 - 手写的 `if not msg.tool_calls: break` → `tools_condition` 条件边
 - 手写的 `for tool_call in msg.tool_calls` 执行循环 → `ToolNode(tools)` 自动分发执行
 
 **轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`，实现了与手写循环 `range(5)` 等价的显式轮数控制。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。
+
+**多轮对话与工具对齐**：LangGraph 版本通过 `messages = result["messages"]` 跨轮保留状态，工具集已与手写版对齐（天气、时间、汇率）。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对，与手写版长历史下的行为形成对比。
 
 ## 踩过的坑
 
@@ -46,11 +48,12 @@
 - **GitHub HTTPS 推送连接被重置**：国内网络访问 `github.com:443` 时通时断，报错 `Recv failure: Connection was reset` 或 `Could not connect to server`。改用 SSH over 443 后推送稳定。
 - **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。教训是提交前用 `git diff` 看一眼改动。
 - **汇率工具仅模拟单向数据**：测试“人民币兑欧元”反向提问时，工具返回“没有数据”，模型主动解释了原因并建议查询反向汇率。说明工具返回的失败信息会直接影响模型的后续建议。
-- **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，模型把“北京”错误地关联到汇率查询上，先复述了天气才追问货币对。说明历史越长，话题跳跃时模型越容易被带偏。
-- **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文，只追问货币对；阈值设为 20 时，模型保留上下文，把“北京”关联到汇率查询并自行补全默认货币对 USD→CNY。说明历史长度是干扰与连贯性之间的权衡，且模型在信息不完整时会自行补全参数，需在提示词层面明确是否允许。
+- **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。说明历史越长，话题跳跃时模型越容易被带偏。
+- **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文，只追问货币对；阈值设为 20 时，模型保留上下文，把“北京”关联到汇率查询并自行补全默认货币对 USD→CNY。
+- **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError: Function must have a docstring if description not provided`。`@tool` 会把 docstring 作为工具描述，必须写在函数体第一行。
 
 ## 下一步
 
-- 把多轮记忆和历史裁剪同步到 LangGraph 版本
 - 在提示词层面明确“未指定货币对时必须追问”，观察模型是否不再自行补全
 - 给裁剪逻辑加一个“保留最近 N 轮”的显式配置，而不是按消息条数
+- 对比手写版和 LangGraph 版在相同历史长度下的上下文干扰行为差异
