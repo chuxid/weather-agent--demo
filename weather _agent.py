@@ -1,7 +1,19 @@
 from openai import OpenAI
 import json
-import requests
 from datetime import datetime
+
+client = OpenAI(
+    api_key="your_deepseek_api_key",
+    base_url="https://api.deepseek.com/v1"
+)
+
+def get_weather(city):
+    weather_data = {
+        "北京": "晴，25°C",
+        "上海": "多云，22°C",
+        "温州": "小雨，20°C"
+    }
+    return weather_data.get(city, "没有这个城市的数据")
 
 def get_current_time(city):
     now = datetime.now()
@@ -17,25 +29,6 @@ def get_exchange_rate(from_currency, to_currency):
     if rate:
         return f"1 {from_currency} = {rate} {to_currency}"
     return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
-
-client = OpenAI(
-    api_key="your_deepseek_api_key",
-    base_url="https://api.deepseek.com/v1"
-)
-
-messages = [
-    {"role": "user", "content": "北京天气怎么样，人民币换欧元汇率是多少"}
-]
-
-final_answer = None
-
-def get_weather(city):
-    weather_data = {
-        "北京": "晴，25°C",
-        "上海": "多云，22°C",
-        "温州": "小雨，20°C"
-    }
-    return weather_data.get(city, "没有这个城市的数据")
 
 tools = [
   {
@@ -95,50 +88,60 @@ tools = [
     }
 ]
 
-for i in range(5):  # 最多循环 5 次，防止死循环
-    response = client.chat.completions.create(
-        model="deepseek-chat",
-        messages=messages,
-        tools=tools
-    )
+messages = []
 
-    msg = response.choices[0].message
-
-    print(f"第 {i + 1} 轮，tool_calls 是否为 None：{msg.tool_calls is None}")
-
-    # 如果模型没有要调工具，说明它给出了最终回答
-    if not msg.tool_calls:
-        print("最终回答：", msg.content)
+while True:
+    user_input = input("你：")
+    if user_input.lower() == "exit":
         break
 
-    # 模型要调工具，把它的调用请求加进历史
-    messages.append(msg)
+    messages.append({"role": "user", "content": user_input})
+    final_answer = None
 
-    # 逐个执行它请求的工具
-    for tool_call in msg.tool_calls:
-        if tool_call.function.name == "get_weather":
-            # 从模型给的参数里取出城市名
-            args = json.loads(tool_call.function.arguments)
-            result = get_weather(args["city"])
-            # 把工具结果作为一条 tool 消息加进历史
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result
-            })
-        elif tool_call.function.name == "get_current_time":
-            args = json.loads(tool_call.function.arguments)
-            result = get_current_time(args["city"])
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result
-            })
-        elif tool_call.function.name == "get_exchange_rate":
-            args = json.loads(tool_call.function.arguments)
-            result = get_exchange_rate(args["from_currency"], args["to_currency"])
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result
-            })
+    for i in range(5):  # 最多循环 5 次，防止死循环
+        response = client.chat.completions.create(
+            model="deepseek-chat",
+            messages=messages,
+            tools=tools
+        )
+
+        msg = response.choices[0].message
+
+        print(f"第 {i + 1} 轮，tool_calls 是否为 None：{msg.tool_calls is None}")
+
+        # 如果模型没有要调工具，说明它给出了最终回答
+        if not msg.tool_calls:
+            print("最终回答：", msg.content)
+            break
+
+        # 模型要调工具，把它的调用请求加进历史
+        messages.append(msg)
+
+        # 逐个执行它请求的工具
+        for tool_call in msg.tool_calls:
+            if tool_call.function.name == "get_weather":
+                # 从模型给的参数里取出城市名
+                args = json.loads(tool_call.function.arguments)
+                result = get_weather(args["city"])
+                # 把工具结果作为一条 tool 消息加进历史
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result
+                })
+            elif tool_call.function.name == "get_current_time":
+                args = json.loads(tool_call.function.arguments)
+                result = get_current_time(args["city"])
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result
+                })
+            elif tool_call.function.name == "get_exchange_rate":
+                args = json.loads(tool_call.function.arguments)
+                result = get_exchange_rate(args["from_currency"], args["to_currency"])
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result
+                })
