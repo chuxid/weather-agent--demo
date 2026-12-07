@@ -16,7 +16,20 @@ def get_current_time(city: str) -> str:
     from datetime import datetime
     return f"{city}的当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
 
-tools = [get_weather, get_current_time]
+@tool
+def get_exchange_rate(from_currency:str, to_currency:str) -> str:
+    """查询两种货币之间的汇率，比如美元兑人民币"""
+    rates = {
+        ("USD", "CNY"): 7.25,
+        ("EUR", "CNY"): 7.85,
+        ("JPY", "CNY"): 0.048,
+    }
+    rate = rates.get((from_currency, to_currency))
+    if rate:
+        return f"1 {from_currency} = {rate} {to_currency}"
+    return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
+
+tools = [get_weather, get_current_time, get_exchange_rate]
 
 # 2. 初始化模型并绑定工具
 llm = ChatOpenAI(
@@ -57,7 +70,16 @@ graph.add_edge("tools", "agent")
 app = graph.compile()
 
 # 5. 运行
-result = app.invoke({
-    "messages": [{"role": "user", "content": "北京现在几点？天气怎么样？"}]
-})
-print(result["messages"][-1].content)
+messages = []
+
+while True:
+    user_input = input("你：")
+    if user_input.lower() == "exit":
+        break
+
+    messages.append({"role": "user", "content": user_input})
+
+    result = app.invoke({"messages": messages})
+    messages = result["messages"]
+
+    print("最终回答：", messages[-1].content)
