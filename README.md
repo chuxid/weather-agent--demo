@@ -4,7 +4,7 @@
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史做裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问，不得自行补全。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问，不得自行补全。
 
 当前 `get_weather` 和 `get_exchange_rate` 使用模拟数据，真实 API 调用逻辑保留在提交历史中。
 
@@ -24,7 +24,7 @@
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
-- 历史裁剪：当 `messages` 超过阈值时，从头部删到最近一条用户消息，保证工具请求与结果不被拆散；阈值大小影响模型对上下文的依赖程度
+- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问答，指代能力不会完全丢失
 - 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全
 
 ## LangGraph 对照实现
@@ -53,9 +53,11 @@
 - **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文，只追问货币对；阈值设为 20 时，模型保留上下文，把“北京”关联到汇率查询并自行补全默认货币对 USD→CNY。
 - **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError: Function must have a docstring if description not provided`。`@tool` 会把 docstring 作为工具描述，必须写在函数体第一行。
 - **system 提示能约束补全倾向**：不加 system 提示时，模型在“汇率呢”会自行补全 USD→CNY 或把北京关联到汇率；加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问，行为符合预期。说明提示词能有效约束模型的补全倾向，但需要措辞明确。
+- **裁剪逻辑混用字典和对象取 role**：遍历 `messages` 时，字典用 `m["role"]`、`ChatCompletionMessage` 对象用 `m.role`，混用会报 `TypeError: 'ChatCompletionMessage' object is not subscriptable`。修复方式是用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
+- **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，模型依然能接上“那上海呢”的指代，指代能力不会完全丢失；只有裁到 0 轮才会真正失去记忆。
 
 ## 下一步
 
-- 把 system 提示同步到 LangGraph 版本，对比两个版本在相同提示下的行为
-- 给裁剪逻辑加一个“保留最近 N 轮”的显式配置，而不是按消息条数
+- 把 system 提示和按轮裁剪同步到 LangGraph 版本，对比两个版本在相同配置下的行为
+- 尝试用 LangGraph 的 `checkpointer` 管理多轮状态，替代手动传 `messages`
 - 对比手写版和 LangGraph 版在相同历史长度下的上下文干扰行为差异
