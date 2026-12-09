@@ -95,13 +95,14 @@ while True:
     if user_input.lower() == "exit":
         break
 
-    # 裁剪历史：超过 20 条时，从头部删到最近一个用户消息之后
-    if len(messages) > 20:
-        # 从后往前找最近一个 user 消息的位置
-        for idx in range(len(messages) - 1, -1, -1):
-            if messages[idx]["role"] == "user":
-                messages = messages[idx:]
-                break
+    MAX_ROUNDS = 3  # 保留最近 3 轮
+
+    user_indices = [
+        i for i, m in enumerate(messages)
+        if (m["role"] if isinstance(m,dict) else m.role) == "user"
+    ]
+    if len(user_indices) > MAX_ROUNDS:
+        messages = messages[user_indices[-MAX_ROUNDS]:]
 
     messages.append({"role": "user", "content": user_input})
     final_answer = None
