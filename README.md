@@ -1,10 +1,10 @@
 # 天气查询 Agent（手写工具调用循环）
 
-这个项目记录了我从零手写 Agent 工具调用循环，到用 LangGraph 对照实现，再到扩展为多工具、多轮对话 Agent 的完整过程。每个技术点后面都有对应的真实调试记录。
+这个项目记录了我从零手写 Agent 工具调用循环，到用 LangGraph 对照实现，再到扩展为多工具、多轮对话、带规划节点的 Agent 的完整过程。每个技术点后面都有对应的真实调试记录。
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问，不得自行补全。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问，不得自行补全。LangGraph 版增加了 `planner` 节点，强制模型先输出查询计划再执行。
 
 当前 `get_weather` 和 `get_exchange_rate` 使用模拟数据，真实 API 调用逻辑保留在提交历史中。
 
@@ -43,6 +43,8 @@
 
 **checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理，代码中去掉了 `messages = result["messages"]` 的手动同步。在“北京天气 → 上海呢 → 汇率呢”测试中，多轮指代和 system 提示约束在 `checkpointer` 模式下行为一致。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
 
+**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”，模型输出了明确的查询顺序（“先查天气，再查汇率”）。结论：提示词约束的是“说什么”，节点约束的是“做什么”。
+
 ## 踩过的坑
 
 - **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失，导致循环结束后打印时变量不存在。修复方式是把它放在循环之前、与 `messages` 平级。
@@ -61,9 +63,11 @@
 - **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，模型依然能接上“那上海呢”的指代，指代能力不会完全丢失；只有裁到 0 轮才会真正失去记忆。
 - **`compile` 后加边无效**：把 `graph.compile()` 放在 `add_conditional_edges` 和 `add_edge` 之前，会报警告 `Adding an edge to a graph that has already been compiled`，后加的边不会生效。所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次。
 - **`agent_node` 里嵌套调用 `llm.invoke`**：误写成 `llm.invoke(llm.invoke([system_msg]) + state["messages"])`，导致类型错误。正确写法是 `llm.invoke([system_msg] + state["messages"])`。
+- **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型在调用时把参数填成了中文“美元”/“人民币”，而非 `USD`/`CNY`，导致字典查询失败。修复方向是在参数描述中明确要求使用 ISO 4217 三字母代码，并避免在描述里用中文货币名作为示例。
+- **`planner_node` 里打印语句位置错误**：`print("planner输出：", response.content)` 写在 `response = planner_llm.invoke(...)` 之前，导致 `UnboundLocalError`。打印语句必须放在赋值之后。
 
 ## 下一步
 
+- 修复汇率工具的参数描述，强制模型使用 ISO 4217 三字母代码，观察是否还能正确填写
 - 对比手写版和 LangGraph 版在相同历史长度下的上下文干扰行为差异
-- 尝试给 Agent 加一个“任务规划”步骤（先拆解再执行），观察与单步工具调用的差异
 - 把模拟数据替换为真实 API（天气、汇率），处理超时和错误返回
