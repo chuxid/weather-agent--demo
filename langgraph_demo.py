@@ -2,6 +2,8 @@ from langgraph.graph import StateGraph, MessagesState, START, END
 from langgraph.prebuilt import ToolNode, tools_condition
 from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
+from langgraph.checkpoint.memory import MemorySaver
+
 
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
 @tool
@@ -42,7 +44,7 @@ llm = ChatOpenAI(
 def agent_node(state: MessagesState):
     system_msg = {"role": "system",
                   "content": "当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"}
-    response = llm.invoke(state["messages"] + state["messages"])
+    response = llm.invoke([system_msg] + state["messages"])
     return {"messages": [response]}
 
 # 4. 构建图（对应你手写的 for 循环结构）
@@ -50,6 +52,8 @@ graph = StateGraph(MessagesState)
 graph.add_node("agent", agent_node)
 graph.add_node("tools", ToolNode(tools))  # 一行替代你的工具执行循环
 graph.add_edge(START, "agent")
+
+
 
 def limited_tools_condition(state: MessagesState):
     tool_count = sum(1 for m in state["messages"] if m.type == "tool")
@@ -69,26 +73,18 @@ graph.add_conditional_edges(
 # 工具执行完回到 agent（对应你循环的下一轮迭代）
 graph.add_edge("tools", "agent")
 
-app = graph.compile()
+memory = MemorySaver()
+app = graph.compile(checkpointer=memory)
 
 # 5. 运行
-messages = []
+config = {"configurable": {"thread_id": "user-1"}}
 
 while True:
     user_input = input("你：")
     if user_input.lower() == "exit":
         break
-
-    messages.append({"role": "user", "content": user_input})
-    MAX_ROUNDS = 3
-    user_indices = [
-        i for i, m in enumerate(messages)
-        if (m["role"] if isinstance(m, dict) else getattr(m, "type", None)) in ("user", "human")
-    ]
-    if len(user_indices) > MAX_ROUNDS:
-        messages = messages[user_indices[-MAX_ROUNDS]:]
-
-    result = app.invoke({"messages": messages})
-    messages = result["messages"]
-
-    print("最终回答：", messages[-1].content)
+    result = app.invoke(
+        {"messages": [{"role": "user", "content": user_input}]},
+        config=config
+    )
+    print("最终回答：", result["messages"][-1].content)
