@@ -40,7 +40,9 @@ llm = ChatOpenAI(
 
 # 3. Agent 节点：调用模型（对应你循环里的 client.chat.completions.create）
 def agent_node(state: MessagesState):
-    response = llm.invoke(state["messages"])
+    system_msg = {"role": "system",
+                  "content": "当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"}
+    response = llm.invoke(state["messages"] + state["messages"])
     return {"messages": [response]}
 
 # 4. 构建图（对应你手写的 for 循环结构）
@@ -78,6 +80,13 @@ while True:
         break
 
     messages.append({"role": "user", "content": user_input})
+    MAX_ROUNDS = 3
+    user_indices = [
+        i for i, m in enumerate(messages)
+        if (m["role"] if isinstance(m, dict) else getattr(m, "type", None)) in ("user", "human")
+    ]
+    if len(user_indices) > MAX_ROUNDS:
+        messages = messages[user_indices[-MAX_ROUNDS]:]
 
     result = app.invoke({"messages": messages})
     messages = result["messages"]
