@@ -4,7 +4,6 @@ from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
 
-
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
 @tool
 def get_weather(city: str) -> str:
@@ -27,6 +26,7 @@ def get_exchange_rate(from_currency:str, to_currency:str) -> str:
         ("JPY", "CNY"): 0.048,
     }
     rate = rates.get((from_currency, to_currency))
+    print(f"汇率工具参数：{from_currency} -> {to_currency}")
     if rate:
         return f"1 {from_currency} = {rate} {to_currency}"
     return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
@@ -34,6 +34,11 @@ def get_exchange_rate(from_currency:str, to_currency:str) -> str:
 tools = [get_weather, get_current_time, get_exchange_rate]
 
 # 2. 初始化模型并绑定工具
+planner_llm = ChatOpenAI(
+    model="deepseek-chat",
+    api_key="your_deepseek_api_key",
+    base_url="https://api.deepseek.com/v1"
+)
 llm = ChatOpenAI(
     model="deepseek-chat",
     api_key="your_deepseek_api_key",
@@ -41,9 +46,17 @@ llm = ChatOpenAI(
 ).bind_tools(tools)
 
 # 3. Agent 节点：调用模型（对应你循环里的 client.chat.completions.create）
+def planner_node(state: MessagesState):
+    plan_prompt = {"role": "system", "content": "针对用户的问题，先简要列出你打算查询哪些信息、按什么顺序查询。只输出计划，不要调用工具，不要给出最终答案。"}
+    response = planner_llm.invoke([plan_prompt] + state["messages"])
+    print("planner输出：", response.content)
+    return {"messages": [response]}
+
 def agent_node(state: MessagesState):
     system_msg = {"role": "system",
-                  "content": "当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"}
+                  "content": "当用户询问汇率但没有指定货币对时，"
+                             "必须先追问具体货币，不得自行假设或补全。"
+                             "请按照上一条消息中的计划执行查询。"}
     response = llm.invoke([system_msg] + state["messages"])
     return {"messages": [response]}
 
@@ -51,9 +64,9 @@ def agent_node(state: MessagesState):
 graph = StateGraph(MessagesState)
 graph.add_node("agent", agent_node)
 graph.add_node("tools", ToolNode(tools))  # 一行替代你的工具执行循环
-graph.add_edge(START, "agent")
-
-
+graph.add_node("planner", planner_node)
+graph.add_edge(START, "planner")
+graph.add_edge("planner", "agent")
 
 def limited_tools_condition(state: MessagesState):
     tool_count = sum(1 for m in state["messages"] if m.type == "tool")
@@ -77,7 +90,7 @@ memory = MemorySaver()
 app = graph.compile(checkpointer=memory)
 
 # 5. 运行
-config = {"configurable": {"thread_id": "user-1"}}
+config = {"configurable": {"thread_id": "user-plan-1"}}
 
 while True:
     user_input = input("你：")
