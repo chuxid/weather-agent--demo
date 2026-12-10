@@ -37,7 +37,11 @@
 
 **轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`，实现了与手写循环 `range(5)` 等价的显式轮数控制。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。
 
-**多轮对话与工具对齐**：LangGraph 版本通过 `messages = result["messages"]` 跨轮保留状态，工具集已与手写版对齐（天气、时间、汇率）。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对，与手写版长历史下的行为形成对比。
+**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率）。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对，与手写版长历史下的行为形成对比。
+
+**system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致：前三轮正常处理，第四轮直接追问货币对，未出现城市与汇率的错误关联。
+
+**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理，代码中去掉了 `messages = result["messages"]` 的手动同步。在“北京天气 → 上海呢 → 汇率呢”测试中，多轮指代和 system 提示约束在 `checkpointer` 模式下行为一致。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
 
 ## 踩过的坑
 
@@ -52,12 +56,14 @@
 - **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。说明历史越长，话题跳跃时模型越容易被带偏。
 - **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文，只追问货币对；阈值设为 20 时，模型保留上下文，把“北京”关联到汇率查询并自行补全默认货币对 USD→CNY。
 - **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError: Function must have a docstring if description not provided`。`@tool` 会把 docstring 作为工具描述，必须写在函数体第一行。
-- **system 提示能约束补全倾向**：不加 system 提示时，模型在“汇率呢”会自行补全 USD→CNY 或把北京关联到汇率；加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问，行为符合预期。说明提示词能有效约束模型的补全倾向，但需要措辞明确。
+- **system 提示能约束补全倾向**：不加 system 提示时，模型在“汇率呢”会自行补全 USD→CNY 或把北京关联到汇率；加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问，行为符合预期。
 - **裁剪逻辑混用字典和对象取 role**：遍历 `messages` 时，字典用 `m["role"]`、`ChatCompletionMessage` 对象用 `m.role`，混用会报 `TypeError: 'ChatCompletionMessage' object is not subscriptable`。修复方式是用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
 - **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，模型依然能接上“那上海呢”的指代，指代能力不会完全丢失；只有裁到 0 轮才会真正失去记忆。
+- **`compile` 后加边无效**：把 `graph.compile()` 放在 `add_conditional_edges` 和 `add_edge` 之前，会报警告 `Adding an edge to a graph that has already been compiled`，后加的边不会生效。所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次。
+- **`agent_node` 里嵌套调用 `llm.invoke`**：误写成 `llm.invoke(llm.invoke([system_msg]) + state["messages"])`，导致类型错误。正确写法是 `llm.invoke([system_msg] + state["messages"])`。
 
 ## 下一步
 
-- 把 system 提示和按轮裁剪同步到 LangGraph 版本，对比两个版本在相同配置下的行为
-- 尝试用 LangGraph 的 `checkpointer` 管理多轮状态，替代手动传 `messages`
 - 对比手写版和 LangGraph 版在相同历史长度下的上下文干扰行为差异
+- 尝试给 Agent 加一个“任务规划”步骤（先拆解再执行），观察与单步工具调用的差异
+- 把模拟数据替换为真实 API（天气、汇率），处理超时和错误返回
