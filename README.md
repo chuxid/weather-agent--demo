@@ -27,6 +27,7 @@
 - 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问答，指代能力不会完全丢失
 - 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全或推算
 - 汇率工具描述明确要求使用 ISO 4217 三字母代码，实测“美元兑人民币”时模型正确填写 `USD/CNY`；system 提示禁止在工具返回“没有数据”时自行推算，实测“人民币兑欧元”时模型如实告知无数据，未编造汇率
+- `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言，不再出现 `<｜｜DSML｜｜` 标记
 
 ## LangGraph 对照实现
 
@@ -66,11 +67,13 @@
 - **`agent_node` 里嵌套调用 `llm.invoke`**：误写成 `llm.invoke(llm.invoke([system_msg]) + state["messages"])`，导致类型错误。正确写法是 `llm.invoke([system_msg] + state["messages"])`。
 - **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型在调用时把参数填成了中文“美元”/“人民币”，而非 `USD`/`CNY`，导致字典查询失败。修复方向是在参数描述中明确要求使用 ISO 4217 三字母代码，并避免在描述里用中文货币名作为示例。
 - **`planner_node` 里打印语句位置错误**：`print("planner输出：", response.content)` 写在 `response = planner_llm.invoke(...)` 之前，导致 `UnboundLocalError`。打印语句必须放在赋值之后。
-- **`planner_node` 输出工具调用标记**：`planner_node` 使用未绑定工具的 `planner_llm`，但模型在计划输出中仍试图生成工具调用标记（`<｜｜DSML｜｜ calls>`），格式异常。说明“只输出计划、不要调用工具”的指令对模型不够稳定，后续可考虑在 planner 提示中更明确地禁止工具调用语法。
-- **模型在工具失败时自行推算**：未加禁止推算提示时，查询不存在的反向汇率（CNY→EUR），模型绕过工具返回的“没有数据”，自行用 1/7.85 推算出 0.128。加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。说明模型在工具失败时倾向于自行补全，需用提示词明确约束。
+- **`planner_node` 输出工具调用标记**：`planner_node` 使用未绑定工具的 `planner_llm`，但模型在计划输出中仍试图生成工具调用标记（`<｜｜DSML｜｜ calls>`），格式异常。在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言，不再出现标记。
+- **模型在工具失败时自行推算**：未加禁止推算提示时，查询不存在的反向汇率（CNY→EUR），模型绕过工具返回的“没有数据”，自行用 1/7.85 推算出 0.128。加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。
+- **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中加入“确认报价口径”等步骤后，`agent` 收到计划直接追问用户口径，而不再调用已明确的汇率工具。说明 planner 的输出会直接影响 agent 的执行路径，计划里不该包含“追问”类动作，需在提示词中约束 planner 只列查询步骤。
+- **`git pull` 时 vim 编辑器不可用**：`git pull` 尝试打开 vim 写合并说明时失败，报 `error: there was a problem with the editor 'vim'`。可用 `git commit -m "merge"` 手动完成合并提交，或提前设置 `git config --global core.editor "notepad"`。
 
 ## 下一步
 
-- 修复 `planner_node` 输出工具调用标记的问题，让计划输出格式稳定
+- 在 planner 提示中约束“只列查询步骤、不包含追问动作”，观察 agent 是否恢复直接调用工具
 - 对比手写版和 LangGraph 版在相同历史长度下的上下文干扰行为差异
 - 把模拟数据替换为真实 API（天气、汇率），处理超时和错误返回
