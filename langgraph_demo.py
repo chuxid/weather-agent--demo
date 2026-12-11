@@ -53,7 +53,7 @@ llm = ChatOpenAI(
 
 # 3. Agent 节点：调用模型（对应你循环里的 client.chat.completions.create）
 def planner_node(state: MessagesState):
-    plan_prompt = {"role": "system", "content": "针对用户的问题，先简要列出你打算查询哪些信息、按什么顺序查询。只输出计划，不要调用工具，不要给出最终答案。"}
+    plan_prompt = {"role": "system", "content": "你是一个规划器。只输出自然语言的查询计划，列出需要查询哪些信息、按什么顺序。禁止输出任何工具调用语法、XML 标记、函数调用格式。不要给出最终答案，不要编造数据。你的输出只会被人类阅读，不会被程序解析。"}
     response = planner_llm.invoke([plan_prompt] + state["messages"])
     print("planner输出：", response.content)
     return {"messages": [response]}
