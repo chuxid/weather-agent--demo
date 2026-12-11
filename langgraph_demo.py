@@ -3,6 +3,8 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
+from typing import Annotated
+from pydantic import Field
 
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
 @tool
@@ -18,8 +20,12 @@ def get_current_time(city: str) -> str:
     return f"{city}的当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
 
 @tool
-def get_exchange_rate(from_currency:str, to_currency:str) -> str:
-    """查询两种货币之间的汇率，比如美元兑人民币"""
+def get_exchange_rate(
+        from_currency: Annotated[str, Field(description="源货币的 ISO 4217 三字母代码，如 USD、EUR、JPY")],
+    to_currency: Annotated[str, Field(description="目标货币的 ISO 4217 三字母代码，如 CNY")]
+) -> str:
+    """查询两种货币之间的汇率。参数必须使用 ISO 4217 三字母货币代码，
+    例如 USD、CNY、EUR、JPY，不要使用中文货币名称。如果工具返回没有数据，必须如实告知用户，不得自行推算。"""
     rates = {
         ("USD", "CNY"): 7.25,
         ("EUR", "CNY"): 7.85,
