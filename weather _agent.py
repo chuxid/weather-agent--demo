@@ -1,12 +1,14 @@
 from openai import OpenAI
 import json
-from datetime import datetime
 import requests
 
 client = OpenAI(
-    api_key="REDACTED-KEY",
+    api_key="your_deepseek_api_key",
     base_url="https://api.deepseek.com/v1"
 )
+
+SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
+                 "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。")
 
 def get_weather(city):
     url = f"https://wttr.in/{city}?format=j1"
@@ -108,31 +110,14 @@ tools = [
     }
 ]
 
-messages = []
-
-while True:
-    user_input = input("你：")
-    if user_input.lower() == "exit":
-        break
-
-    MAX_ROUNDS = 3  # 保留最近 3 轮
-
-    user_indices = [
-        i for i, m in enumerate(messages)
-        if (m["role"] if isinstance(m,dict) else m.role) == "user"
-    ]
-    if len(user_indices) > MAX_ROUNDS:
-        messages = messages[user_indices[-MAX_ROUNDS]:]
-
+def run_agent(user_input, messages):
     messages.append({"role": "user", "content": user_input})
     final_answer = None
 
     for i in range(5):  # 最多循环 5 次，防止死循环
         response = client.chat.completions.create(
             model="deepseek-chat",
-            messages=[{"role": "system", "content":
-                "当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
-                "对于涉及多个城市或多个查询的复杂问题。"}] + messages,
+            messages=[{"role": "system", "content": SYSTEM_PROMPT}] + messages,
             tools=tools
         )
 
@@ -142,7 +127,7 @@ while True:
 
         # 如果模型没有要调工具，说明它给出了最终回答
         if not msg.tool_calls:
-            print("最终回答：", msg.content)
+            final_answer = msg.content
             break
 
         # 模型要调工具，把它的调用请求加进历史
@@ -176,4 +161,26 @@ while True:
                     "tool_call_id": tool_call.id,
                     "content": result
                 })
+    return final_answer, messages
+
+messages = []
+
+while True:
+    user_input = input("你：")
+    if user_input.lower() == "exit":
+        break
+
+    MAX_ROUNDS = 3  # 保留最近 3 轮
+
+    user_indices = [
+        i for i, m in enumerate(messages)
+        if (m["role"] if isinstance(m,dict) else m.role) == "user"
+    ]
+    if len(user_indices) > MAX_ROUNDS:
+        messages = messages[user_indices[-MAX_ROUNDS]:]
+
+    final_answer, messages = run_agent(user_input, messages)
+    print("最终回答：", final_answer)
+
+
 
