@@ -28,15 +28,18 @@ def get_current_time(city):
     return f"{city}的当前时间（本机时区）：{now.strftime('%Y-%m-%d %H:%M:%S')}"
 
 def get_exchange_rate(from_currency, to_currency):
-    rates = {
-        ("USD", "CNY"): 7.25,
-        ("EUR", "CNY"): 7.85,
-        ("JPY", "CNY"): 0.048,
-    }
-    rate = rates.get((from_currency, to_currency))
-    if rate:
-        return f"1 {from_currency} = {rate} {to_currency}"
-    return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
+    url = f"https://api.frankfurter.app/latest?from={from_currency}&to={to_currency}"
+    try:
+        response = requests.get(url, timeout=10)
+        data = response.json()
+        if "rates" in data and to_currency in data["rates"]:
+            rate = data["rates"][to_currency]
+            return f"1 {from_currency} = {rate} {to_currency}（数据日期：{data.get('date', '未知')}）"
+        return f"没有 {from_currency} 到 {to_currency} 的汇率数据"
+    except requests.exceptions.Timeout:
+        return "汇率查询超时，请稍后重试"
+    except Exception as e:
+        return f"汇率查询出错：{str(e)}"
 
 tools = [
   {
