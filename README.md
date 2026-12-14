@@ -33,6 +33,7 @@
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回。实测 USD→CNY 返回 6.6806，CNY→EUR 返回 0.13834
 - `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名（如 `Asia/Shanghai`、`America/New_York`），返回当地时间和星期；实测北京与纽约相差 13 小时，模型能正确本地化表达并计算时差
+- 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数，主循环只负责输入、裁剪、调用和打印
 
 ## LangGraph 对照实现
 
@@ -61,8 +62,8 @@
 - **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改回模拟数据；后来改用 wttr.in 作为真实天气源。
 - **真实天气数据与模拟数据差异大**：接入 wttr.in 后，北京实测为“烟霾，-8°C，湿度 52%”，而非模拟数据的“晴，25°C”；返回描述可能中英文混杂。
 - **真实汇率数据与模拟数据差异大**：接入 frankfurter 后，USD→CNY 返回 6.6806，而非模拟数据的 7.25；返回的是最近交易日数据，不是实时报价。
-- **汇率工具最初仅模拟单向数据**：反向提问（CNY→EUR）时返回“没有数据”；接入 frankfurter 真实接口后，CNY→EUR 也能正常返回（0.13834），说明真实数据源覆盖了模拟数据的盲区。但真实接口仍可能不支持部分冷门货币对。
-- **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。最初按驼峰判断字段存在性，导致一直走“没有数据”分支；改成下划线字段名后正常。
+- **汇率工具最初仅模拟单向数据**：反向提问（CNY→EUR）时返回“没有数据”；接入 frankfurter 真实接口后，CNY→EUR 也能正常返回（0.13834），说明真实数据源覆盖了模拟数据的盲区。
+- **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。最初按驼峰判断字段存在性，导致一直走“没有数据”分支。
 - **timeapi.io 的 API 路径需要 `/api/v1/` 前缀**：少了 `v1` 会返回错误，`response.json()` 解析失败后被 `except` 捕获成“时间查询出错”。
 - **API Key 占位符未替换导致 401**：本地运行前需把 `your_deepseek_api_key` 换成真实 Key；推送到 GitHub 前再换回占位符，避免泄露。
 - **本地与远程同时修改同一文件导致合并冲突**：在 GitHub 网页编辑过文件后，本地又做了改动，`git pull` 时产生冲突。手动删除冲突标记、保留需要的代码后重新提交解决。
@@ -83,9 +84,10 @@
 - **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中加入“确认报价口径”等步骤后，`agent` 收到计划直接追问用户口径，而不再调用已明确的汇率工具。在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
 - **`planner` 规划工具不支持的内容**：planner 列出了“历史走势、中间价、离岸汇率”等现有工具做不到的步骤，`agent` 照单逐项对照，生成冗长的“计划 vs 实际”表格。在 planner 提示中明确列出三个工具的能力边界后，planner 只输出一步查询，agent 直接调用工具并给出简洁回答。
 - **`git pull` 时 vim 编辑器不可用**：`git pull` 尝试打开 vim 写合并说明时失败，报 `error: there was a problem with the editor 'vim'`。可用 `git commit -m "merge"` 手动完成合并提交。
+- **`run_agent` 里 `return` 缩进错误**：`return final_answer, messages` 写在 `for i in range(5):` 循环内部，导致第一轮工具处理后函数就返回，`final_answer` 仍为 `None`。把 `return` 挪到 `for` 循环外面后正常。
 
 ## 下一步
 
-- 把项目整理成可复用的模板，抽出工具定义、图构建、提示词配置三部分
+- 把 `run_agent` 的封装同样应用到 LangGraph 版本，或者把工具 schema 与函数定义合并到“工具注册表”结构
 - 尝试给 `planner` 加一个“计划校验”节点，在执行前检查计划是否只包含可用工具
 - 对比手写版和 LangGraph 版在真实 API 超时或失败时的行为差异
