@@ -1,6 +1,7 @@
 from openai import OpenAI
 import json
 from datetime import datetime
+import requests
 
 client = OpenAI(
     api_key="your_deepseek_api_key",
@@ -8,12 +9,19 @@ client = OpenAI(
 )
 
 def get_weather(city):
-    weather_data = {
-        "北京": "晴，25°C",
-        "上海": "多云，22°C",
-        "温州": "小雨，20°C"
-    }
-    return weather_data.get(city, "没有这个城市的数据")
+    url = f"https://wttr.in/{city}?format=j1"
+    try:
+        response = requests.get(url, timeout=10)
+        data = response.json()
+        current = data["current_condition"][0]
+        desc = current["lang_zh"][0]["value"] if "lang_zh" in current else current["weatherDesc"][0]["value"]
+        temp = current["temp_C"]
+        humidity = current["humidity"]
+        return f"{city}：{desc}，温度 {temp}°C，湿度 {humidity}%"
+    except requests.exceptions.Timeout:
+        return "天气查询超时，请稍后重试"
+    except Exception as e:
+        return f"天气查询出错：{str(e)}"
 
 def get_current_time(city):
     now = datetime.now()
