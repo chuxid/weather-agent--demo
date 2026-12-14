@@ -4,7 +4,7 @@ from datetime import datetime
 import requests
 
 client = OpenAI(
-    api_key="your_deepseek_api_key",
+    api_key="REDACTED-KEY",
     base_url="https://api.deepseek.com/v1"
 )
 
@@ -23,9 +23,18 @@ def get_weather(city):
     except Exception as e:
         return f"天气查询出错：{str(e)}"
 
-def get_current_time(city):
-    now = datetime.now()
-    return f"{city}的当前时间（本机时区）：{now.strftime('%Y-%m-%d %H:%M:%S')}"
+def get_current_time(timezone):
+    url = f"https://timeapi.io/api/v1/Time/current/zone?timeZone={timezone}"
+    try:
+        response = requests.get(url, timeout=10)
+        data = response.json()
+        if "date_time" in data:
+            return f"{timezone} 当前时间：{data['date_time']}（{data.get('dayOfWeek', '')}）"
+        return f"没有 {timezone} 的时区数据"
+    except requests.exceptions.Timeout:
+        return "时间查询超时，请稍后重试"
+    except Exception as e:
+        return f"时间查询出错：{str(e)}"
 
 def get_exchange_rate(from_currency, to_currency):
     url = f"https://api.frankfurter.app/latest?from={from_currency}&to={to_currency}"
@@ -63,16 +72,16 @@ tools = [
         "type": "function",
         "function": {
             "name": "get_current_time",
-            "description": "查询指定城市的当前时间",
+            "description": "查询指定时区的当前时间。参数必须是 IANA 时区名，例如 Asia/Shanghai、America/New_York、Europe/London",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "city": {
+                    "timezone": {
                         "type": "string",
-                        "description": "城市名称，比如 北京"
+                        "description": "IANA 时区名，如 Asia/Shanghai、America/New_York"
                     }
                 },
-                "required": ["city"]
+                "required": ["timezone"]
             }
         }
     },
@@ -153,7 +162,7 @@ while True:
                 })
             elif tool_call.function.name == "get_current_time":
                 args = json.loads(tool_call.function.arguments)
-                result = get_current_time(args["city"])
+                result = get_current_time(args["timezone"])
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
@@ -167,3 +176,4 @@ while True:
                     "tool_call_id": tool_call.id,
                     "content": result
                 })
+
