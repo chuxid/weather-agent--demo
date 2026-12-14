@@ -6,11 +6,11 @@
 
 用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点，强制模型先输出查询计划再执行，并约束计划只包含现有工具能完成的步骤。
 
-当前 `get_weather` 和 `get_exchange_rate` 使用模拟数据，真实 API 调用逻辑保留在提交历史中。
+`get_weather` 已接入 wttr.in 真实天气接口；`get_exchange_rate` 仍使用模拟数据，真实 API 调用逻辑保留在提交历史中。
 
 ## 怎么运行
 
-1. 安装依赖：`pip install openai`（LangGraph 版还需 `pip install langgraph langchain-openai`）
+1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
 2. 将代码中的 `your_deepseek_api_key` 替换为真实的 DeepSeek API Key
 3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
 
@@ -30,6 +30,7 @@
 - `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言，不再出现 `<｜｜DSML｜｜` 标记
 - `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口径
 - `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤，实测“美元兑人民币汇率”时 planner 只输出一步查询，agent 直接调用工具并给出简洁回答
+- `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回。实测北京返回“烟霾，-8°C，湿度 52%”，与模拟数据的“晴，25°C”形成对比
 
 ## LangGraph 对照实现
 
@@ -56,6 +57,7 @@
 - **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失，导致循环结束后打印时变量不存在。修复方式是把它放在循环之前、与 `messages` 平级。
 - **最大轮数设为 1 时没有最终输出**：模型第一轮只请求调用工具，需要第二轮才能基于工具结果生成回答。这说明轮数上限至少要能容纳“决策—执行—再决策”的完整往复。
 - **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改回模拟数据以保证流程可稳定演示。真实 API 调用逻辑保留在提交历史中。
+- **真实天气数据与模拟数据差异大**：接入 wttr.in 后，北京实测为“烟霾，-8°C，湿度 52%”，而非模拟数据的“晴，25°C”；返回描述可能中英文混杂。真实数据源的不确定性（超时、结构差异、描述语言）是模拟数据无法覆盖的。
 - **API Key 占位符未替换导致 401**：本地运行前需把 `your_deepseek_api_key` 换成真实 Key；推送到 GitHub 前再换回占位符，避免泄露。
 - **本地与远程同时修改同一文件导致合并冲突**：在 GitHub 网页编辑过文件后，本地又做了改动，`git pull` 时产生冲突。手动删除冲突标记、保留需要的代码后重新提交解决。
 - **GitHub HTTPS 推送连接被重置**：国内网络访问 `github.com:443` 时通时断，报错 `Recv failure: Connection was reset` 或 `Could not connect to server`。改用 SSH over 443 后推送稳定。
@@ -79,6 +81,6 @@
 
 ## 下一步
 
-- 把模拟数据替换为真实 API（天气、汇率），处理超时和错误返回
+- 把 `get_exchange_rate` 也替换为真实汇率接口，处理超时和错误返回
 - 尝试给 `planner` 加一个“计划校验”节点，在执行前检查计划是否只包含可用工具
 - 把项目整理成可复用的模板，抽出工具定义、图构建、提示词配置三部分
