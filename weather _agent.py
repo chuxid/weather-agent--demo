@@ -10,6 +10,20 @@ client = OpenAI(
 SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
                  "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。")
 
+def register_tool(name, func, description, parameters):
+    return {
+        "name": name,
+        "func": func,
+        "schema": {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": description,
+                "parameters": parameters
+            }
+        }
+    }
+
 def get_weather(city):
     url = f"https://wttr.in/{city}?format=j1"
     try:
@@ -52,62 +66,44 @@ def get_exchange_rate(from_currency, to_currency):
     except Exception as e:
         return f"汇率查询出错：{str(e)}"
 
-tools = [
-  {
-      "type": "function",
-        "function": {
-            "name": "get_weather",
-            "description": "查询指定城市的天气",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "city": {
-                        "type": "string",
-                        "description": "城市名称，比如 北京"
-                    }
-                },
-                "required": ["city"]
-            }
+TOOLS = [
+    register_tool(
+        "get_weather",
+        get_weather,
+        "查询指定城市的天气",
+        {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string", "description": "城市名称，比如 北京"}
+            },
+            "required": ["city"]
         }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_current_time",
-            "description": "查询指定时区的当前时间。参数必须是 IANA 时区名，例如 Asia/Shanghai、America/New_York、Europe/London",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "timezone": {
-                        "type": "string",
-                        "description": "IANA 时区名，如 Asia/Shanghai、America/New_York"
-                    }
-                },
-                "required": ["timezone"]
-            }
+    ),
+    register_tool(
+        "get_current_time",
+        get_current_time,
+        "查询指定时区的当前时间。参数必须是 IANA 时区名，例如 Asia/Shanghai、America/New_York",
+        {
+            "type": "object",
+            "properties": {
+                "timezone": {"type": "string", "description": "IANA 时区名，如 Asia/Shanghai"}
+            },
+            "required": ["timezone"]
         }
-    },
-{
-        "type": "function",
-        "function": {
-            "name": "get_exchange_rate",
-            "description": "查询两种货币之间的汇率，比如美元兑人民币",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "from_currency": {
-                        "type": "string",
-                        "description": "源货币代码，比如 USD"
-                    },
-                    "to_currency": {
-                        "type": "string",
-                        "description": "目标货币代码，比如 CNY"
-                    }
-                },
-                "required": ["from_currency", "to_currency"]
-            }
+    ),
+    register_tool(
+        "get_exchange_rate",
+        get_exchange_rate,
+        "查询两种货币之间的汇率。参数必须使用 ISO 4217 三字母货币代码，例如 USD、CNY",
+        {
+            "type": "object",
+            "properties": {
+                "from_currency": {"type": "string", "description": "源货币代码，如 USD"},
+                "to_currency": {"type": "string", "description": "目标货币代码，如 CNY"}
+            },
+            "required": ["from_currency", "to_currency"]
         }
-    }
+    ),
 ]
 
 def run_agent(user_input, messages):
@@ -118,7 +114,7 @@ def run_agent(user_input, messages):
         response = client.chat.completions.create(
             model="deepseek-chat",
             messages=[{"role": "system", "content": SYSTEM_PROMPT}] + messages,
-            tools=tools
+            tools=[t["schema"] for t in TOOLS]
         )
 
         msg = response.choices[0].message
@@ -135,27 +131,10 @@ def run_agent(user_input, messages):
 
         # 逐个执行它请求的工具
         for tool_call in msg.tool_calls:
-            if tool_call.function.name == "get_weather":
-                # 从模型给的参数里取出城市名
+            tool = next((t for t in TOOLS if t["name"] == tool_call.function.name), None)
+            if tool:
                 args = json.loads(tool_call.function.arguments)
-                result = get_weather(args["city"])
-                # 把工具结果作为一条 tool 消息加进历史
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": result
-                })
-            elif tool_call.function.name == "get_current_time":
-                args = json.loads(tool_call.function.arguments)
-                result = get_current_time(args["timezone"])
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": result
-                })
-            elif tool_call.function.name == "get_exchange_rate":
-                args = json.loads(tool_call.function.arguments)
-                result = get_exchange_rate(args["from_currency"], args["to_currency"])
+                result = tool["func"](**args)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
