@@ -6,12 +6,12 @@
 
 用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点，强制模型先输出查询计划再执行，并约束计划只包含现有工具能完成的步骤。
 
-三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。
+两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。
 
 ## 怎么运行
 
 1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
-2. 将代码中的 `your_deepseek_api_key` 替换为真实的 DeepSeek API Key
+2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
 
 ## 技术点
@@ -24,16 +24,19 @@
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
-- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问答，指代能力不会完全丢失
+- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问答
 - 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全或推算
 - 汇率工具描述明确要求使用 ISO 4217 三字母代码，实测“美元兑人民币”时模型正确填写 `USD/CNY`
 - `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言
 - `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口径
-- `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤，实测“美元兑人民币汇率”时 planner 只输出一步查询，agent 直接调用工具并给出简洁回答
+- `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
-- `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回。实测 USD→CNY 返回 6.6806，CNY→EUR 返回 0.13834
-- `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名（如 `Asia/Shanghai`、`America/New_York`），返回当地时间和星期；实测北京与纽约相差 13 小时，模型能正确本地化表达并计算时差
-- 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数，主循环只负责输入、裁剪、调用和打印
+- `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
+- `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名（如 `Asia/Shanghai`），返回当地时间和星期；实测北京与纽约相差 13 小时
+- 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
+- 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
+- API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
+- LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 
 ## LangGraph 对照实现
 
@@ -45,49 +48,52 @@
 
 **轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`，实现了与手写循环 `range(5)` 等价的显式轮数控制。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。
 
-**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率）。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对，与手写版长历史下的行为形成对比。
+**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对。
 
 **system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致：前三轮正常处理，第四轮直接追问货币对，未出现城市与汇率的错误关联。
 
-**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理，代码中去掉了 `messages = result["messages"]` 的手动同步。在“北京天气 → 上海呢 → 汇率呢”测试中，多轮指代和 system 提示约束在 `checkpointer` 模式下行为一致。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
+**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理，代码中去掉了 `messages = result["messages"]` 的手动同步。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
 
-**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”，模型输出了明确的查询顺序（“先查天气，再查汇率”）。结论：提示词约束的是“说什么”，节点约束的是“做什么”。
+**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。结论：提示词约束的是“说什么”，节点约束的是“做什么”。
 
-**相同测试序列下的行为对比**：手写版和 LangGraph 版在“北京天气 → 汇率呢”时行为一致，都正确追问货币对，未出现城市与汇率的错误关联。在“那上海呢”这种指代不明确的问题上出现差异：手写版倾向于猜测用户意图并混合回答；LangGraph 版因有 `planner` 节点，先输出“不确定指哪一项”的计划，再由 agent 列出选项请用户澄清，行为更克制。
+**相同测试序列下的行为对比**：手写版和 LangGraph 版在“北京天气 → 汇率呢”时行为一致，都正确追问货币对。在“那上海呢”这种指代不明确的问题上出现差异：手写版倾向于猜测用户意图并混合回答；LangGraph 版因有 `planner` 节点，先输出“不确定指哪一项”的计划，再由 agent 列出选项请用户澄清，行为更克制。
 
 ## 踩过的坑
 
-- **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失，导致循环结束后打印时变量不存在。
-- **最大轮数设为 1 时没有最终输出**：模型第一轮只请求调用工具，需要第二轮才能基于工具结果生成回答。这说明轮数上限至少要能容纳“决策—执行—再决策”的完整往复。
-- **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改回模拟数据；后来改用 wttr.in 作为真实天气源。
-- **真实天气数据与模拟数据差异大**：接入 wttr.in 后，北京实测为“烟霾，-8°C，湿度 52%”，而非模拟数据的“晴，25°C”；返回描述可能中英文混杂。
-- **真实汇率数据与模拟数据差异大**：接入 frankfurter 后，USD→CNY 返回 6.6806，而非模拟数据的 7.25；返回的是最近交易日数据，不是实时报价。
-- **汇率工具最初仅模拟单向数据**：反向提问（CNY→EUR）时返回“没有数据”；接入 frankfurter 真实接口后，CNY→EUR 也能正常返回（0.13834），说明真实数据源覆盖了模拟数据的盲区。
-- **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。最初按驼峰判断字段存在性，导致一直走“没有数据”分支。
-- **timeapi.io 的 API 路径需要 `/api/v1/` 前缀**：少了 `v1` 会返回错误，`response.json()` 解析失败后被 `except` 捕获成“时间查询出错”。
-- **API Key 占位符未替换导致 401**：本地运行前需把 `your_deepseek_api_key` 换成真实 Key；推送到 GitHub 前再换回占位符，避免泄露。
-- **本地与远程同时修改同一文件导致合并冲突**：在 GitHub 网页编辑过文件后，本地又做了改动，`git pull` 时产生冲突。手动删除冲突标记、保留需要的代码后重新提交解决。
-- **GitHub HTTPS 推送连接被重置**：国内网络访问 `github.com:443` 时通时断，报错 `Recv failure: Connection was reset` 或 `Could not connect to server`。改用 SSH over 443 后推送稳定。
-- **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。教训是提交前用 `git diff` 看一眼改动。
-- **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。说明历史越长，话题跳跃时模型越容易被带偏。
-- **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文，只追问货币对；阈值设为 20 时，模型保留上下文，把“北京”关联到汇率查询并自行补全默认货币对 USD→CNY。
-- **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError: Function must have a docstring if description not provided`。
-- **system 提示能约束补全倾向**：不加 system 提示时，模型在“汇率呢”会自行补全 USD→CNY 或把北京关联到汇率；加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问。
-- **裁剪逻辑混用字典和对象取 role**：遍历 `messages` 时，字典用 `m["role"]`、`ChatCompletionMessage` 对象用 `m.role`，混用会报 `TypeError`。修复方式是用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
-- **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，模型依然能接上“那上海呢”的指代，指代能力不会完全丢失；只有裁到 0 轮才会真正失去记忆。
-- **`compile` 后加边无效**：把 `graph.compile()` 放在 `add_conditional_edges` 和 `add_edge` 之前，会报警告，后加的边不会生效。所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次。
-- **`agent_node` 里嵌套调用 `llm.invoke`**：误写成 `llm.invoke(llm.invoke([system_msg]) + state["messages"])`，导致类型错误。正确写法是 `llm.invoke([system_msg] + state["messages"])`。
-- **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型在调用时把参数填成了中文“美元”/“人民币”，而非 `USD`/`CNY`，导致字典查询失败。修复方向是在参数描述中明确要求使用 ISO 4217 三字母代码。
-- **`planner_node` 里打印语句位置错误**：`print("planner输出：", response.content)` 写在 `response = planner_llm.invoke(...)` 之前，导致 `UnboundLocalError`。
-- **`planner_node` 输出工具调用标记**：`planner_node` 使用未绑定工具的 `planner_llm`，但模型在计划输出中仍试图生成工具调用标记（`<｜｜DSML｜｜ calls>`），格式异常。在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言。
-- **模型在工具失败时自行推算**：未加禁止推算提示时，查询不存在的反向汇率（CNY→EUR），模型绕过工具返回的“没有数据”，自行用 1/7.85 推算出 0.128。加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。
-- **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中加入“确认报价口径”等步骤后，`agent` 收到计划直接追问用户口径，而不再调用已明确的汇率工具。在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
-- **`planner` 规划工具不支持的内容**：planner 列出了“历史走势、中间价、离岸汇率”等现有工具做不到的步骤，`agent` 照单逐项对照，生成冗长的“计划 vs 实际”表格。在 planner 提示中明确列出三个工具的能力边界后，planner 只输出一步查询，agent 直接调用工具并给出简洁回答。
-- **`git pull` 时 vim 编辑器不可用**：`git pull` 尝试打开 vim 写合并说明时失败，报 `error: there was a problem with the editor 'vim'`。可用 `git commit -m "merge"` 手动完成合并提交。
-- **`run_agent` 里 `return` 缩进错误**：`return final_answer, messages` 写在 `for i in range(5):` 循环内部，导致第一轮工具处理后函数就返回，`final_answer` 仍为 `None`。把 `return` 挪到 `for` 循环外面后正常。
+- **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失。
+- **最大轮数设为 1 时没有最终输出**：模型第一轮只请求调用工具，需要第二轮才能基于工具结果生成回答。
+- **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改用 wttr.in。
+- **真实天气数据与模拟数据差异大**：接入 wttr.in 后，北京实测为“烟霾，-6°C，湿度 69%”，而非模拟数据的“晴，25°C”。
+- **真实汇率数据与模拟数据差异大**：接入 frankfurter 后，USD→CNY 返回 6.7118，而非模拟数据的 7.25；返回的是最近交易日数据，不是实时报价。
+- **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。
+- **timeapi.io 的 API 路径需要 `/api/v1/` 前缀**：少了 `v1` 会返回错误。
+- **API Key 泄露到 GitHub 历史**：早期提交中硬编码了真实 Key，用 `git-filter-repo --replace-text` 重写全部 53 个提交将其替换为 `REDACTED-KEY`，再强制推送。**Key 本身必须先在平台上撤销**，清理历史只是卫生工作。
+- **`git-filter-repo` 会自动移除 `origin` 远程**：清理后需要重新 `git remote add origin ...`，并重新设置分支跟踪 `git branch --set-upstream-to=origin/main main`。
+- **API Key 改为环境变量后报 Missing credentials**：`os.environ.get("DEEPSEEK_API_KEY")` 返回 `None`，原因是设置环境变量后没有重启 PyCharm/终端。重启后恢复正常。
+- **DeepSeek 余额不足导致 402**：`Insufficient Balance` 是账户余额用完，充值后恢复。
+- **本地与远程同时修改同一文件导致合并冲突**：手动删除冲突标记、保留需要的代码后重新提交解决。
+- **GitHub HTTPS 推送连接被重置**：改用 SSH over 443 后推送稳定。
+- **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。
+- **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。
+- **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文；阈值设为 20 时，模型保留上下文并自行补全默认货币对 USD→CNY。
+- **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError`。
+- **system 提示能约束补全倾向**：加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问。
+- **裁剪逻辑混用字典和对象取 role**：用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
+- **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，指代能力不会完全丢失。
+- **`compile` 后加边无效**：所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次。
+- **`agent_node` 里嵌套调用 `llm.invoke`**：正确写法是 `llm.invoke([system_msg] + state["messages"])`。
+- **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型把参数填成了中文；明确要求 ISO 4217 三字母代码后修复。
+- **`planner_node` 里打印语句位置错误**：打印语句必须放在赋值之后。
+- **`planner_node` 输出工具调用标记**：在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言，但偶发。
+- **模型在工具失败时自行推算**：加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。
+- **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
+- **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出三个工具的能力边界后，planner 只输出可执行步骤。
+- **`git pull` 时 vim 编辑器不可用**：可用 `git commit -m "merge"` 手动完成合并提交。
+- **`run_agent` 里 `return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` 为 `None`；挪到循环外面后正常。
+- **`planner` 和 `agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：在 `agent_node` 的 system 提示中明确禁止输出工具调用语法后有所缓解，但仍需持续观察。
 
 ## 下一步
 
-- 把 `run_agent` 的封装同样应用到 LangGraph 版本，或者把工具 schema 与函数定义合并到“工具注册表”结构
+- 给 `planner_node` 加输出过滤兜底，防止 `<｜｜DSML｜｜` 标记污染 `state["messages"]`
 - 尝试给 `planner` 加一个“计划校验”节点，在执行前检查计划是否只包含可用工具
 - 对比手写版和 LangGraph 版在真实 API 超时或失败时的行为差异
