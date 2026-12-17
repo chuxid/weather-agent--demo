@@ -97,6 +97,17 @@ def planner_node(state: MessagesState):
     print("planner输出：", response.content)
     return {"messages": [response]}
 
+UNSUPPORTED_KEYWORDS = ["历史走势", "中间价", "离岸汇率", "银行牌价", "走势图", "汇率影响因素"]
+
+def plan_validator(state: MessagesState):
+    last = state["messages"][-1].content
+    found = [kw for kw in UNSUPPORTED_KEYWORDS if kw in last]
+    print(f"plan_validator 检测到：{found}")
+    if found:
+        note = {"role": "system", "content": f"计划中包含工具不支持的内容（{', '.join(found)}），请忽略这些步骤，只执行可用工具能完成的查询。"}
+        return {"messages": [note]}
+    return {"messages": []}
+
 def agent_node(state: MessagesState):
     system_msg = {"role": "system",
                   "content": "当用户询问汇率但没有指定货币对时，"
@@ -107,14 +118,6 @@ def agent_node(state: MessagesState):
     response = llm.invoke([system_msg] + state["messages"])
     return {"messages": [response]}
 
-# 4. 构建图（对应你手写的 for 循环结构）
-graph = StateGraph(MessagesState)
-graph.add_node("agent", agent_node)
-graph.add_node("tools", ToolNode(tools))  # 一行替代你的工具执行循环
-graph.add_node("planner", planner_node)
-graph.add_edge(START, "planner")
-graph.add_edge("planner", "agent")
-
 def limited_tools_condition(state: MessagesState):
     tool_count = sum(1 for m in state["messages"] if m.type == "tool")
     if tool_count >= 5:
@@ -122,6 +125,18 @@ def limited_tools_condition(state: MessagesState):
         return END
     print(f"未触发上限，返回 tools_condition")
     return tools_condition(state)
+
+
+# 4. 构建图（对应你手写的 for 循环结构）
+graph = StateGraph(MessagesState)
+graph.add_node("agent", agent_node)
+graph.add_node("tools", ToolNode(tools))  # 一行替代你的工具执行循环
+graph.add_node("planner", planner_node)
+graph.add_node("plan_validator", plan_validator)
+
+graph.add_edge(START, "planner")
+graph.add_edge("planner", "plan_validator")
+graph.add_edge("plan_validator", "agent")
 
 # 条件边：有 tool_calls 就去 tools，没有就去 END（对应你的 if not msg.tool_calls: break）
 graph.add_conditional_edges(
