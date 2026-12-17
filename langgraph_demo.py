@@ -28,16 +28,21 @@ def get_weather(city: str) -> str:
 def get_current_time(timezone: str) -> str:
     """查询指定时区的当前时间。参数必须是 IANA 时区名，例如 Asia/Shanghai、America/New_York"""
     url = f"https://timeapi.io/api/v1/time/current/zone?timeZone={timezone}"
-    try:
-        response = requests.get(url, timeout=10)
-        data = response.json()
-        if "date_time" in data:
-            return f"{timezone} 当前时间：{data['date_time']}（{data.get('day_of_week', '')}）"
-        return f"没有 {timezone} 的时区数据"
-    except requests.exceptions.Timeout:
-        return "时间查询超时，请稍后重试"
-    except Exception as e:
-        return f"时间查询出错：{str(e)}"
+    for attempt in range(2):
+        try:
+            response = requests.get(url, timeout=10)
+            data = response.json()
+            if "date_time" in data:
+                return f"{timezone} 当前时间：{data['date_time']}（{data.get('day_of_week', '')}）"
+            return f"没有 {timezone} 的时区数据"
+        except requests.exceptions.Timeout:
+            if attempt == 0:
+                continue
+            return "时间查询超时，请稍后重试"
+        except Exception as e:
+            if attempt == 0:
+                continue
+            return f"时间查询出错：{str(e)}"
 
 @tool
 def get_exchange_rate(
@@ -84,6 +89,7 @@ def planner_node(state: MessagesState):
         "注意：当前只有三个工具可用——查询天气、查询当前时间、查询两种货币之间的汇率。"
         "只列出这三个工具能完成的步骤，不要规划历史走势、中间价、离岸汇率、"
         "银行牌价等工具不支持的内容。"
+        "你的输出只会被程序当作纯文本读取，不要输出任何尖括号或XML样式的标记"
         }
     response = planner_llm.invoke([plan_prompt] + state["messages"])
     content = response.content
@@ -116,10 +122,23 @@ def agent_node(state: MessagesState):
                              "禁止在回答中输出任何工具调用语法或 XML 标记，"
                              "只通过 tool_calls 字段调用工具"}
     response = llm.invoke([system_msg] + state["messages"])
+    content = response.content
+    if content and "<｜｜DSML｜｜" in content:
+        content = content.split("<｜｜DSML｜｜")[0].strip()
+        if not content:
+            content = "抱歉，我暂时无法完成这个查询，请换个方式再问一次。"
+        response.content = content
     return {"messages": [response]}
 
 def limited_tools_condition(state: MessagesState):
-    tool_count = sum(1 for m in state["messages"] if m.type == "tool")
+    messages = state["messages"]
+    # 找到最后一条用户消息的位置，只统计它之后的 tool 消息
+    last_user_idx = -1
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].type == "human":
+            last_user_idx = i
+            break
+    tool_count = sum(1 for m in messages[last_user_idx + 1:] if m.type == "tool")
     if tool_count >= 5:
         print(f"触发上限，返回 END")
         return END
