@@ -110,6 +110,7 @@ TOOLS = [
 def run_agent(user_input, messages):
     messages.append({"role": "user", "content": user_input})
     final_answer = None
+    tool_call_count = 0 # 新增计数器
 
     for i in range(5):  # 最多循环 5 次，防止死循环
         response = client.chat.completions.create(
@@ -132,6 +133,10 @@ def run_agent(user_input, messages):
 
         # 逐个执行它请求的工具
         for tool_call in msg.tool_calls:
+            tool_call_count += 1
+            if tool_call_count > 5:
+                print(f"工具调用次数超过上限，停止执行")
+                return final_answer, messages
             tool = next((t for t in TOOLS if t["name"] == tool_call.function.name), None)
             if tool:
                 args = json.loads(tool_call.function.arguments)
