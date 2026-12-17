@@ -86,6 +86,14 @@ def planner_node(state: MessagesState):
         "银行牌价等工具不支持的内容。"
         }
     response = planner_llm.invoke([plan_prompt] + state["messages"])
+    content = response.content
+    if "<｜｜DSML｜｜" in content:
+        content = content.split("<｜｜DSML｜｜")[0].strip()
+        if not content:
+            content = ("查询计划：根据用户问题，调用对应的工具获取信息。"
+                       "用户问天气就调用天气工具，问时间就调用时间工具，"
+                       "问汇率就调用汇率工具。")
+        response.content = content
     print("planner输出：", response.content)
     return {"messages": [response]}
 
