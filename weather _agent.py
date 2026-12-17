@@ -1,9 +1,10 @@
 from openai import OpenAI
 import json
 import requests
+import os
 
 client = OpenAI(
-    api_key="your_deepseek_api_key",
+    api_key=os.environ.get("DEEPSEEK_API_KEY"),
     base_url="https://api.deepseek.com/v1"
 )
 
