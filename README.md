@@ -4,7 +4,7 @@
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点，强制模型先输出查询计划再执行，并约束计划只包含现有工具能完成的步骤；在 `planner` 和 `agent` 之间还加入了 `plan_validator` 节点，检测计划中是否出现工具不支持的关键词。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点，强制模型先输出查询计划再执行；在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，检测计划中是否出现工具不支持的关键词。
 
 两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。
 
@@ -31,7 +31,11 @@
 - `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口径
 - `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤
 - `planner_node` 增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前，只保留自然语言计划；过滤后为空时使用兜底计划，兜底句明确列出“问天气调天气工具、问时间调时间工具、问汇率调汇率工具”
-- 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，检测计划中是否出现“历史走势、中间价、离岸汇率”等工具不支持的关键词，命中时追加系统提示让 agent 忽略这些步骤。实测“查美元兑人民币中间价和离岸汇率，再查历史走势”时检测到 `['历史走势', '中间价']` 并触发，agent 最终只查了即时汇率、如实说明了限制，未编造数据
+- 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，检测计划中是否出现“历史走势、中间价、离岸汇率”等工具不支持的关键词，命中时追加系统提示让 agent 忽略这些步骤
+- `agent_node` 也增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；截断后为空则返回“抱歉，我暂时无法完成这个查询”
+- `planner` 提示词加强为“输出只会被程序当作纯文本读取，不要输出任何尖括号或 XML 样式的标记”，实测连续八次“北京现在几点”均未出现 DSML 标记
+- `limited_tools_condition` 改为按当前轮统计：只数最后一条 human 消息之后的 tool 消息，避免 `checkpointer` 模式下历史累积误触发上限
+- `get_current_time` 对超时/异常加重试（最多 2 次）
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
 - `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名（如 `Asia/Shanghai`），返回当地时间和星期；实测北京与纽约相差 13 小时
@@ -48,17 +52,17 @@
 - 手写的 `if not msg.tool_calls: break` → `tools_condition` 条件边
 - 手写的 `for tool_call in msg.tool_calls` 执行循环 → `ToolNode(tools)` 自动分发执行
 
-**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`，实现了与手写循环 `range(5)` 等价的显式轮数控制。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。
+**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。后续发现 `checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计（只数最后一条 human 消息之后的 tool 消息）。
 
 **多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对。
 
 **system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致：前三轮正常处理，第四轮直接追问货币对，未出现城市与汇率的错误关联。
 
-**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理，代码中去掉了 `messages = result["messages"]` 的手动同步。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
+**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。同时发现 `limited_tools_condition` 在 `checkpointer` 模式下需要按当前轮统计，否则历史累积会误触发上限。
 
 **planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。结论：提示词约束的是“说什么”，节点约束的是“做什么”。
 
-**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，检测计划中是否出现“历史走势、中间价、离岸汇率”等工具不支持的关键词。命中时追加系统提示让 agent 忽略这些步骤。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到 `['历史走势', '中间价']` 并触发，agent 最终只查了即时汇率、如实说明了限制。同时观察到：关键词检测能拦住“计划要求查询不支持内容”，但拦不住“计划自己说明不支持”——后者是 planner 主动拒绝，不需要拦。
+**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，检测计划中是否出现“历史走势、中间价、离岸汇率”等工具不支持的关键词。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到 `['历史走势', '中间价']` 并触发，agent 最终只查了即时汇率、如实说明了限制。同时观察到：关键词检测能拦住“计划要求查询不支持内容”，但拦不住“计划自己说明不支持”。
 
 **相同测试序列下的行为对比**：手写版和 LangGraph 版在“北京天气 → 汇率呢”时行为一致，都正确追问货币对。在“那上海呢”这种指代不明确的问题上出现差异：手写版倾向于猜测用户意图并混合回答；LangGraph 版因有 `planner` 节点，先输出“不确定指哪一项”的计划，再由 agent 列出选项请用户澄清，行为更克制。
 
@@ -71,10 +75,11 @@
 - **真实汇率数据与模拟数据差异大**：接入 frankfurter 后，USD→CNY 返回 6.7118，而非模拟数据的 7.25；返回的是最近交易日数据，不是实时报价。
 - **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。
 - **timeapi.io 的 API 路径需要 `/api/v1/` 前缀**：少了 `v1` 会返回错误。
-- **API Key 泄露到 GitHub 历史**：早期提交中硬编码了真实 Key，用 `git-filter-repo --replace-text` 重写全部 53 个提交将其替换为 `REDACTED-KEY`，再强制推送。**Key 本身必须先在平台上撤销**，清理历史只是卫生工作。
-- **`git-filter-repo` 会自动移除 `origin` 远程**：清理后需要重新 `git remote add origin ...`，并重新设置分支跟踪 `git branch --set-upstream-to=origin/main main`。
-- **API Key 改为环境变量后报 Missing credentials**：`os.environ.get("DEEPSEEK_API_KEY")` 返回 `None`，原因是设置环境变量后没有重启 PyCharm/终端。
-- **DeepSeek 余额不足导致 402**：`Insufficient Balance` 是账户余额用完，充值后恢复。
+- **timeapi.io 偶发失败**：连续测试中偶尔返回错误，即使加重试（最多 2 次）也无法完全消除。agent 会如实告知“时间查询出错”，不会编造时间。
+- **API Key 泄露到 GitHub 历史**：早期提交中硬编码了真实 Key，用 `git-filter-repo --replace-text` 重写全部 53 个提交将其替换为 `REDACTED-KEY`，再强制推送。**Key 本身必须先在平台上撤销**。
+- **`git-filter-repo` 会自动移除 `origin` 远程**：清理后需要重新 `git remote add origin ...`，并重新设置分支跟踪。
+- **API Key 改为环境变量后报 Missing credentials**：设置环境变量后没有重启 PyCharm/终端。
+- **DeepSeek 余额不足导致 402**：`Insufficient Balance` 是账户余额用完。
 - **本地与远程同时修改同一文件导致合并冲突**：手动删除冲突标记、保留需要的代码后重新提交解决。
 - **GitHub HTTPS 推送连接被重置**：改用 SSH over 443 后推送稳定。
 - **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。
@@ -93,13 +98,14 @@
 - **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
 - **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出三个工具的能力边界后，planner 只输出可执行步骤。
 - **`git pull` 时 vim 编辑器不可用**：可用 `git commit -m "merge"` 手动完成合并提交。
-- **`run_agent` 里 `return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` 为 `None`；挪到循环外面后正常。
-- **`planner` 和 `agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：在 `agent_node` 的 system 提示中明确禁止输出工具调用语法后有所缓解，但仍需持续观察。
-- **兜底计划最初过于模糊**：兜底句写成“查询计划：调用相关工具获取信息”，agent 没有发起工具调用，直接说“工具返回了错误”。改成明确列出“问天气调天气工具、问时间调时间工具、问汇率调汇率工具”的映射后，agent 能正确选择工具。
-- **`plan_validator` 的关键词检测有边界**：它只能拦住“计划要求查询不支持内容”，拦不住“计划自己说明不支持”——后者是 planner 主动拒绝，不需要拦。当前 planner 提示词负责第一层约束，校验节点负责兜底。
+- **`run_agent` 里 `return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` 为 `None`。
+- **`planner` 和 `agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：加强提示词并加输出过滤后有所缓解，但仍需持续观察。
+- **兜底计划最初过于模糊**：兜底句写成“查询计划：调用相关工具获取信息”，agent 没有发起工具调用；改成明确列出场景到工具的映射后修复。
+- **`plan_validator` 的关键词检测有边界**：它只能拦住“计划要求查询不支持内容”，拦不住“计划自己说明不支持”。
+- **`limited_tools_condition` 在 `checkpointer` 模式下误触发**：统计整个会话历史的 tool 消息数，连续对话几次后撞上限、最终回答为空。改成只统计最后一条 human 消息之后的 tool 消息后解决。
 
 ## 下一步
 
 - 对比手写版和 LangGraph 版在真实 API 超时或失败时的行为差异
 - 把项目整理成可复用的模板，抽出工具定义、图构建、提示词配置三部分
-- 尝试给 `agent_node` 加输出过滤，拦截偶发的 `<｜｜DSML｜｜` 标记
+- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”，比如让一个轻量模型判断计划是否只包含可用工具
