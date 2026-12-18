@@ -21,7 +21,7 @@
 - 通过 `tool_call_id` 将工具结果与模型请求对应
 - 支持多工具调用：模型可在同一轮请求多个工具，代码遍历 `msg.tool_calls` 逐个执行
 - 设置最大轮数（`range(5)`）作为终止条件
-- 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐；临时把上限改为 1 验证过触发行为
+- 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
@@ -43,6 +43,7 @@
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据；`plan_validator` 未误触发
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
+- 代码按三块分区整理：`1. 工具定义区`（工具函数、`register_tool`、`TOOLS`）、`2. 提示词配置区`（`SYSTEM_PROMPT`）、`3. 循环与运行区`（`run_agent` 和 `while True` 主循环），换场景时只需改前两块
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 
@@ -109,9 +110,10 @@
 - **`limited_tools_condition` 在 `checkpointer` 模式下误触发**：统计整个会话历史的 tool 消息数，连续对话几次后撞上限、最终回答为空。改成只统计最后一条 human 消息之后的 tool 消息后解决。
 - **工具失败时的错误信息会传给模型**：把 wttr.in 地址改为不存在的域名后，两个版本都如实告知“查询失败（DNS 解析失败）”，没有编造数据。
 - **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5。
+- **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常，timeapi.io 偶发失败是外部接口波动。
 
 ## 下一步
 
-- 把项目整理成可复用的模板，抽出工具定义、图构建、提示词配置三部分
-- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
 - 给两个版本都加一个简单的日志系统，记录每次工具调用的耗时和结果，便于排查问题
+- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
+- 把 `TOOLS` 注册表和三块分区的结构同步到 LangGraph 版
