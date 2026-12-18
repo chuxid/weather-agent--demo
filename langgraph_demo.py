@@ -7,9 +7,23 @@ from typing import Annotated
 from pydantic import Field
 import os
 import requests
+import time
+import functools
 
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
+
+def log_tool(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        start = time.time()
+        result = func(*args, **kwargs)
+        elapsed = time.time() - start
+        print(f"[工具日志] {func.__name__} | 参数：{kwargs} | 耗时：{elapsed:.2f}s | 结果：{str(result)[:80]}")
+        return result
+    return wrapper
+
 @tool
+@log_tool
 def get_weather(city: str) -> str:
     """查询指定城市的天气"""
     url = f"https://wttr.in/{city}?format=j1"
@@ -25,6 +39,7 @@ def get_weather(city: str) -> str:
         return f"天气查询出错：{str(e)}"
 
 @tool
+@log_tool
 def get_current_time(timezone: str) -> str:
     """查询指定时区的当前时间。参数必须是 IANA 时区名，例如 Asia/Shanghai、America/New_York"""
     url = f"https://timeapi.io/api/v1/time/current/zone?timeZone={timezone}"
@@ -45,6 +60,7 @@ def get_current_time(timezone: str) -> str:
             return f"时间查询出错：{str(e)}"
 
 @tool
+@log_tool
 def get_exchange_rate(
     from_currency: Annotated[str, Field(description="源货币的 ISO 4217 三字母代码，如 USD、EUR、JPY")],
     to_currency: Annotated[str, Field(description="目标货币的 ISO 4217 三字母代码，如 CNY")]
