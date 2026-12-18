@@ -44,7 +44,7 @@
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
 - 代码按三块分区整理：`1. 工具定义区`（工具函数、`register_tool`、`TOOLS`）、`2. 提示词配置区`（`SYSTEM_PROMPT`）、`3. 循环与运行区`（`run_agent` 和 `while True` 主循环），换场景时只需改前两块
-- 手写版工具调用加日志：每次执行工具时打印 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`，便于排查工具超时或返回异常。实测 wttr.in 耗时约 1.45s、frankfurter 约 1.20s
+- 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`。实测 wttr.in 约 1.0–1.5s、frankfurter 约 1.2s
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 
@@ -92,6 +92,7 @@
 - **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。
 - **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文；阈值设为 20 时，模型保留上下文并自行补全默认货币对 USD→CNY。
 - **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError`。
+- **`@log_tool` 必须放在 `@tool` 下面**：装饰器从下往上应用，`@log_tool` 先包装原函数，`@tool` 再把包装后的函数转成 LangChain 工具；顺序反过来日志不生效或报错。
 - **system 提示能约束补全倾向**：加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问。
 - **裁剪逻辑混用字典和对象取 role**：用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
 - **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，指代能力不会完全丢失。
@@ -111,10 +112,10 @@
 - **`limited_tools_condition` 在 `checkpointer` 模式下误触发**：统计整个会话历史的 tool 消息数，连续对话几次后撞上限、最终回答为空。改成只统计最后一条 human 消息之后的 tool 消息后解决。
 - **工具失败时的错误信息会传给模型**：把 wttr.in 地址改为不存在的域名后，两个版本都如实告知“查询失败（DNS 解析失败）”，没有编造数据。
 - **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5。
-- **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常，timeapi.io 偶发失败是外部接口波动。
+- **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常。
 
 ## 下一步
 
-- 给 LangGraph 版也加工具调用日志（用回调或包装 `ToolNode`）
-- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
 - 把 `TOOLS` 注册表和三块分区的结构同步到 LangGraph 版
+- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
+- 给项目写一个简单的启动说明文档，列出依赖、环境变量和两个脚本的运行方式
