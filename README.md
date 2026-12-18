@@ -43,7 +43,8 @@
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据；`plan_validator` 未误触发
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
-- 代码按三块分区整理：`1. 工具定义区`（工具函数、`register_tool`、`TOOLS`）、`2. 提示词配置区`（`SYSTEM_PROMPT`）、`3. 循环与运行区`（`run_agent` 和 `while True` 主循环），换场景时只需改前两块
+- 手写版代码按三块分区整理：`1. 工具定义区`（工具函数、`register_tool`、`TOOLS`）、`2. 提示词配置区`（`SYSTEM_PROMPT`）、`3. 循环与运行区`（`run_agent` 和 `while True` 主循环）
+- LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对齐
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`。实测 wttr.in 约 1.0–1.5s、frankfurter 约 1.2s
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
@@ -116,6 +117,6 @@
 
 ## 下一步
 
-- 把 `TOOLS` 注册表和三块分区的结构同步到 LangGraph 版
 - 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
 - 给项目写一个简单的启动说明文档，列出依赖、环境变量和两个脚本的运行方式
+- 把 `TOOLS` 注册表的思路（统一管理工具元信息）以 `@tool` + 元数据列表的形式同步到 LangGraph 版
