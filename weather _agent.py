@@ -8,9 +8,7 @@ client = OpenAI(
     base_url="https://api.deepseek.com/v1"
 )
 
-SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
-                 "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。")
-
+# ========== 1. 工具定义区 ==========
 def register_tool(name, func, description, parameters):
     return {
         "name": name,
@@ -41,12 +39,12 @@ def get_weather(city):
         return f"天气查询出错：{str(e)}"
 
 def get_current_time(timezone):
-    url = f"https://timeapi.io/api/v1/Time/current/zone?timeZone={timezone}"
+    url = f"https://timeapi.io/api/v1/time/current/zone?timeZone={timezone}"
     try:
         response = requests.get(url, timeout=10)
         data = response.json()
         if "date_time" in data:
-            return f"{timezone} 当前时间：{data['date_time']}（{data.get('dayOfWeek', '')}）"
+            return f"{timezone} 当前时间：{data['date_time']}（{data.get('day_of_week', '')}）"
         return f"没有 {timezone} 的时区数据"
     except requests.exceptions.Timeout:
         return "时间查询超时，请稍后重试"
@@ -107,6 +105,11 @@ TOOLS = [
     ),
 ]
 
+# ========== 2. 提示词配置区 ==========
+SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
+                 "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。")
+
+# ========== 3. 循环与运行区 ==========
 def run_agent(user_input, messages):
     messages.append({"role": "user", "content": user_input})
     final_answer = None
