@@ -10,6 +10,8 @@
 
 ## 怎么运行
 
+详细步骤见 [SETUP.md](SETUP.md)，包括依赖安装、环境变量设置、两个脚本的运行命令和常见问题对照。简要版：
+
 1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
@@ -48,6 +50,7 @@
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`。实测 wttr.in 约 1.0–1.5s、frankfurter 约 1.2s
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
+- 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
 
 ## LangGraph 对照实现
 
@@ -118,6 +121,6 @@
 
 ## 下一步
 
-- 给项目写一个简单的启动说明文档，列出依赖、环境变量和两个脚本的运行方式
 - 把 `TOOLS` 注册表的思路（统一管理工具元信息）以 `@tool` + 元数据列表的形式同步到 LangGraph 版
 - 尝试给 LangGraph 版加一个“重试节点”，在工具失败时自动重试一次
+- 给项目加一个简单的单元测试，验证三个工具函数在正常和异常输入下的返回
