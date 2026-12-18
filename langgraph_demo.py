@@ -10,6 +10,7 @@ import requests
 import time
 import functools
 
+# ========== 1. 工具定义区 ==========
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
 
 def log_tool(func):
@@ -93,6 +94,7 @@ llm = ChatOpenAI(
     base_url="https://api.deepseek.com/v1"
 ).bind_tools(tools)
 
+# ========== 2. 提示词与节点配置区 ==========
 # 3. Agent 节点：调用模型（对应你循环里的 client.chat.completions.create）
 def planner_node(state: MessagesState):
     plan_prompt = {"role": "system", "content":
@@ -161,7 +163,7 @@ def limited_tools_condition(state: MessagesState):
     print(f"未触发上限，返回 tools_condition")
     return tools_condition(state)
 
-
+# ========== 3. 图构建与运行区 ==========
 # 4. 构建图（对应你手写的 for 循环结构）
 graph = StateGraph(MessagesState)
 graph.add_node("agent", agent_node)
