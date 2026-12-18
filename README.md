@@ -44,6 +44,7 @@
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
 - 代码按三块分区整理：`1. 工具定义区`（工具函数、`register_tool`、`TOOLS`）、`2. 提示词配置区`（`SYSTEM_PROMPT`）、`3. 循环与运行区`（`run_agent` 和 `while True` 主循环），换场景时只需改前两块
+- 手写版工具调用加日志：每次执行工具时打印 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`，便于排查工具超时或返回异常。实测 wttr.in 耗时约 1.45s、frankfurter 约 1.20s
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 
@@ -114,6 +115,6 @@
 
 ## 下一步
 
-- 给两个版本都加一个简单的日志系统，记录每次工具调用的耗时和结果，便于排查问题
+- 给 LangGraph 版也加工具调用日志（用回调或包装 `ToolNode`）
 - 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
 - 把 `TOOLS` 注册表和三块分区的结构同步到 LangGraph 版
