@@ -29,7 +29,7 @@ def log_tool(func):
 @log_tool
 def get_weather(city: str) -> str:
     """查询指定城市的天气"""
-    url = f"https://wttr.in/{city}?format=j1"
+    url = f"https://wttr.in.in/{city}?format=j1"
     try:
         response = requests.get(url, timeout=10)
         data = response.json()
@@ -166,7 +166,6 @@ def agent_node(state: MessagesState):
 
 def limited_tools_condition(state: MessagesState):
     messages = state["messages"]
-    # 找到最后一条用户消息的位置，只统计它之后的 tool 消息
     last_user_idx = -1
     for i in range(len(messages) - 1, -1, -1):
         if messages[i].type == "human":
@@ -179,6 +178,35 @@ def limited_tools_condition(state: MessagesState):
     print(f"未触发上限，返回 tools_condition")
     return tools_condition(state)
 
+FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
+
+def retry_condition(state: MessagesState):
+    messages = state["messages"]
+    last_tool = None
+    for m in reversed(messages):
+        if m.type == "tool":
+            last_tool = m
+            break
+    if last_tool is None:
+        return "agent"
+    content = str(last_tool.content)
+    is_failure = any(kw in content for kw in FAILURE_KEYWORDS)
+    if not is_failure:
+        return "agent"
+    last_user_idx = -1
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].type == "human":
+            last_user_idx = i
+            break
+    tool_count = sum(1 for m in messages[last_user_idx + 1:] if m.type == "tool")
+    if tool_count >= 4:
+        print(f"重试耗尽，返回 give_up")
+        return "give_up"
+    print(f"检测到工具失败，返回 retry")
+    return "retry"
+
+def give_up_node(state: MessagesState):
+    return {"messages": [{"role": "assistant", "content": "抱歉，工具多次调用失败，我暂时无法完成这个查询，请稍后再试。"}]}
 # ========== 3. 图构建与运行区 ==========
 # 4. 构建图（对应你手写的 for 循环结构）
 graph = StateGraph(MessagesState)
@@ -190,6 +218,7 @@ graph.add_node("plan_validator", plan_validator)
 graph.add_edge(START, "planner")
 graph.add_edge("planner", "plan_validator")
 graph.add_edge("plan_validator", "agent")
+graph.add_node("give_up", give_up_node)
 
 # 条件边：有 tool_calls 就去 tools，没有就去 END（对应你的 if not msg.tool_calls: break）
 graph.add_conditional_edges(
@@ -199,7 +228,13 @@ graph.add_conditional_edges(
 )
 
 # 工具执行完回到 agent（对应你循环的下一轮迭代）
-graph.add_edge("tools", "agent")
+graph.add_conditional_edges(
+    "tools",
+    retry_condition,
+    {"agent": "agent", "retry": "agent", "give_up": "give_up"}
+)
+
+
 
 memory = MemorySaver()
 app = graph.compile(checkpointer=memory)
