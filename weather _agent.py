@@ -2,6 +2,7 @@ from openai import OpenAI
 import json
 import requests
 import os
+import time
 
 client = OpenAI(
     api_key=os.environ.get("DEEPSEEK_API_KEY"),
@@ -143,7 +144,10 @@ def run_agent(user_input, messages):
             tool = next((t for t in TOOLS if t["name"] == tool_call.function.name), None)
             if tool:
                 args = json.loads(tool_call.function.arguments)
+                start = time.time()
                 result = tool["func"](**args)
+                elapsed = time.time() - start
+                print(f"[工具日志] {tool['name']} | 参数：{args} | 耗时：{elapsed:.2f}s | 结果：{str(result)[:80]}")
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
