@@ -9,6 +9,8 @@ import os
 import requests
 import time
 import functools
+import json
+
 
 # ========== 1. 工具定义区 ==========
 # 1. 用 @tool 定义工具（对应你手写的 get_weather 函数 + tools 列表）
@@ -125,6 +127,20 @@ UNSUPPORTED_KEYWORDS = ["历史走势", "中间价", "离岸汇率", "银行牌�
 
 def plan_validator(state: MessagesState):
     last = state["messages"][-1].content
+    check_prompt = {"role": "system", "content":
+        "你是计划校验器。判断下面的查询计划是否只包含以下三个工具能完成的内容："
+        "查询天气、查询当前时间、查询两种货币之间的汇率。"
+        "如果计划中包含这三个工具做不到的内容（如历史走势、中间价、离岸汇率、银行牌价、汇率影响因素等），"
+        "返回 JSON：{\"feasible\": false, \"unsupported_steps\": [\"...\"]}；"
+        "否则返回 {\"feasible\": true, \"unsupported_steps\": []}。只返回 JSON，不要其他文字。"}
+    check_response = planner_llm.invoke([check_prompt, {"role": "user", "content": last}])
+    try:
+        result = json.loads(check_response.content)
+        if not result.get("feasible", True):
+            note = {"role": "system", "content": f"计划中包含工具不支持的内容（{', '.join(result.get('unsupported_steps', []))}），请忽略这些步骤，只执行可用工具能完成的查询。"}
+            return {"messages": [note]}
+    except json.JSONDecodeError:
+        pass
     found = [kw for kw in UNSUPPORTED_KEYWORDS if kw in last]
     print(f"plan_validator 检测到：{found}")
     if found:
