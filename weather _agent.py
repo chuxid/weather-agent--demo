@@ -157,22 +157,25 @@ def run_agent(user_input, messages):
 
 messages = []
 
-while True:
-    user_input = input("你：")
-    if user_input.lower() == "exit":
-        break
+if __name__ == "__main__":
+    messages = []
 
-    MAX_ROUNDS = 3  # 保留最近 3 轮
+    while True:
+        user_input = input("你：")
+        if user_input.lower() == "exit":
+            break
 
-    user_indices = [
-        i for i, m in enumerate(messages)
-        if (m["role"] if isinstance(m,dict) else m.role) == "user"
-    ]
-    if len(user_indices) > MAX_ROUNDS:
-        messages = messages[user_indices[-MAX_ROUNDS]:]
+        MAX_ROUNDS = 3  # 保留最近 3 轮
 
-    final_answer, messages = run_agent(user_input, messages)
-    print("最终回答：", final_answer)
+        user_indices = [
+            i for i, m in enumerate(messages)
+            if (m["role"] if isinstance(m,dict) else m.role) == "user"
+        ]
+        if len(user_indices) > MAX_ROUNDS:
+            messages = messages[user_indices[-MAX_ROUNDS]:]
+
+        final_answer, messages = run_agent(user_input, messages)
+        print("最终回答：", final_answer)
 
 
 
