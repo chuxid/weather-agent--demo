@@ -15,6 +15,7 @@
 1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
+4. 运行单元测试：`python test_tools.py`
 
 ## 技术点
 
@@ -52,6 +53,7 @@
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
+- 添加 `test_tools.py` 单元测试，覆盖三个工具的正常输入和异常输入（共 7 个测试），用 `unittest` 编写，通过 `importlib.util` 动态加载文件名带空格的 `weather _agent.py`。运行方式：`python test_tools.py`
 
 ## LangGraph 对照实现
 
@@ -119,10 +121,12 @@
 - **工具失败时的错误信息会传给模型**：把 wttr.in 地址改为不存在的域名后，两个版本都如实告知“查询失败（DNS 解析失败）”，没有编造数据。
 - **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5。
 - **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常。
-- **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答，不会再次调用工具。这是合理行为，不是 bug；`give_up` 只在工具调用次数达到上限时才触发。
+- **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug。
+- **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据（“不存在的城市：Patchy rain nearby，温度 19°C”），不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
+- **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
 
 ## 下一步
 
 - 把 `TOOLS` 注册表的思路（统一管理工具元信息）以 `@tool` + 元数据列表的形式同步到 LangGraph 版
-- 给项目加一个简单的单元测试，验证三个工具函数在正常和异常输入下的返回
 - 考虑给手写版也加上类似 LangGraph 版的重试条件逻辑
+- 给测试加 mock，避免测试依赖外部 API 的可用性
