@@ -54,7 +54,7 @@
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
-- 添加 `test_tools.py` 单元测试，覆盖三个工具的正常输入和异常输入（共 7 个测试），用 `unittest` 编写，通过 `importlib.util` 动态加载文件名带空格的 `weather _agent.py`
+- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s，不依赖外部 API 可用性
 
 ## LangGraph 对照实现
 
@@ -125,10 +125,11 @@
 - **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug。
 - **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据（“不存在的城市：Patchy rain nearby，温度 19°C”），不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
 - **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
-- **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常，顺带验证了重试条件边在真实工具失败时也能触发。
+- **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常。
+- **测试最初依赖真实 API**：7 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒。
 
 ## 下一步
 
-- 给测试加 mock，避免测试依赖外部 API 的可用性
 - 考虑给手写版也加上类似 LangGraph 版的重试条件逻辑
 - 把两个版本的公共工具函数抽到一个共享模块，避免重复定义
+- 给 README 加一个“项目结构”小节，列出每个文件的职责
