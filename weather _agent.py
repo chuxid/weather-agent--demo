@@ -109,12 +109,13 @@ TOOLS = [
 # ========== 2. 提示词配置区 ==========
 SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
                  "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。")
-
+FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
 # ========== 3. 循环与运行区 ==========
 def run_agent(user_input, messages):
     messages.append({"role": "user", "content": user_input})
     final_answer = None
     tool_call_count = 0 # 新增计数器
+    retry_count = 0
 
     for i in range(5):  # 最多循环 5 次，防止死循环
         response = client.chat.completions.create(
@@ -148,6 +149,12 @@ def run_agent(user_input, messages):
                 result = tool["func"](**args)
                 elapsed = time.time() - start
                 print(f"[工具日志] {tool['name']} | 参数：{args} | 耗时：{elapsed:.2f}s | 结果：{str(result)[:80]}")
+                is_failure = any(kw in result for kw in FAILURE_KEYWORDS)
+                if is_failure:
+                    retry_count += 1
+                    if retry_count >= 2:
+                        final_answer = "抱歉，工具多次调用失败，我暂时无法完成这个查询，请稍后再试。"
+                        return final_answer, messages
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
