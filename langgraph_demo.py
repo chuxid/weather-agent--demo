@@ -29,7 +29,7 @@ def log_tool(func):
 @log_tool
 def get_weather(city: str) -> str:
     """查询指定城市的天气"""
-    url = f"https://wttr.in.in/{city}?format=j1"
+    url = f"https://wttr.in/{city}?format=j1"
     try:
         response = requests.get(url, timeout=10)
         data = response.json()
@@ -82,7 +82,13 @@ def get_exchange_rate(
     except Exception as e:
         return f"汇率查询出错：{str(e)}"
 
-tools = [get_weather, get_current_time, get_exchange_rate]
+TOOL_REGISTRY = [
+    {"name": "get_weather", "func": get_weather, "description": "查询指定城市的天气"},
+    {"name": "get_current_time", "func": get_current_time, "description": "查询指定时区的当前时间"},
+    {"name": "get_exchange_rate", "func": get_exchange_rate, "description": "查询两种货币之间的汇率"},
+]
+
+tools = [t["func"] for t in TOOL_REGISTRY]
 
 # 2. 初始化模型并绑定工具
 planner_llm = ChatOpenAI(
