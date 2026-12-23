@@ -4,7 +4,7 @@
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边：先规划再执行，校验计划可行性，工具失败时自动重试，重试耗尽后走 `give_up` 节点返回兜底回答。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
 
 两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。
 
@@ -25,6 +25,7 @@
 - 支持多工具调用：模型可在同一轮请求多个工具，代码遍历 `msg.tool_calls` 逐个执行
 - 设置最大轮数（`range(5)`）作为终止条件
 - 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
+- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超时/出错/没有数据/失败/无法解析”等特征词时计数，累计到 2 次返回固定兜底回答。与 LangGraph 版的 `retry_condition` + `give_up` 逻辑对齐
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
@@ -127,9 +128,10 @@
 - **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
 - **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常。
 - **测试最初依赖真实 API**：7 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒。
+- **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。这和 LangGraph 版“retry 回到 agent 但 agent 选择直接回答”的行为一致；要让兜底触发可把 `retry_count >= 2` 临时改成 `>= 1` 验证。
 
 ## 下一步
 
-- 考虑给手写版也加上类似 LangGraph 版的重试条件逻辑
 - 把两个版本的公共工具函数抽到一个共享模块，避免重复定义
 - 给 README 加一个“项目结构”小节，列出每个文件的职责
+- 考虑把 `FAILURE_KEYWORDS` 和 `retry_count` 的阈值做成可配置参数
