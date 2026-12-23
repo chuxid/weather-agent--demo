@@ -47,13 +47,14 @@
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据；`plan_validator` 未误触发
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
+- LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表，与手写版的 `TOOLS` 注册表结构对齐
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对齐
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
-- 添加 `test_tools.py` 单元测试，覆盖三个工具的正常输入和异常输入（共 7 个测试），用 `unittest` 编写，通过 `importlib.util` 动态加载文件名带空格的 `weather _agent.py`。运行方式：`python test_tools.py`
+- 添加 `test_tools.py` 单元测试，覆盖三个工具的正常输入和异常输入（共 7 个测试），用 `unittest` 编写，通过 `importlib.util` 动态加载文件名带空格的 `weather _agent.py`
 
 ## LangGraph 对照实现
 
@@ -63,17 +64,17 @@
 - 手写的 `if not msg.tool_calls: break` → `tools_condition` 条件边
 - 手写的 `for tool_call in msg.tool_calls` 执行循环 → `ToolNode(tools)` 自动分发执行
 
-**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。后续发现 `checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计（只数最后一条 human 消息之后的 tool 消息）。
+**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。后续发现 `checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计。
 
-**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API。在“北京天气 → 汇率呢”测试中，LangGraph 版没有把北京错误关联到汇率查询，而是直接追问货币对。
+**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API。
 
 **system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致。
 
 **checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
 
-**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。结论：提示词约束的是“说什么”，节点约束的是“做什么”。
+**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。
 
-**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制。实测“直接查美元兑人民币中间价”时，planner 把计划降级为“查当前汇率”，校验器判定可行，agent 如实说明工具返回未标注官方中间价。
+**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制。
 
 **工具失败与重试实验**：临时把 wttr.in 地址改为不存在的域名，模拟工具失败。手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据。LangGraph 版触发 `retry_condition` 的“检测到工具失败，返回 retry”，agent 看到失败结果后如实回答；把重试上限临时改为 1 后触发“重试耗尽，返回 give_up”，返回固定兜底回答。
 
@@ -124,9 +125,10 @@
 - **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug。
 - **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据（“不存在的城市：Patchy rain nearby，温度 19°C”），不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
 - **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
+- **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常，顺带验证了重试条件边在真实工具失败时也能触发。
 
 ## 下一步
 
-- 把 `TOOLS` 注册表的思路（统一管理工具元信息）以 `@tool` + 元数据列表的形式同步到 LangGraph 版
-- 考虑给手写版也加上类似 LangGraph 版的重试条件逻辑
 - 给测试加 mock，避免测试依赖外部 API 的可用性
+- 考虑给手写版也加上类似 LangGraph 版的重试条件逻辑
+- 把两个版本的公共工具函数抽到一个共享模块，避免重复定义
