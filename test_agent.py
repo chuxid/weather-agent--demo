@@ -1,6 +1,9 @@
 import importlib.util
 import unittest
+import os
 from unittest.mock import patch, MagicMock
+
+SKIP_AGENT_TEST = not os.environ.get("DEEPSEEK_API_KEY")
 
 # 动态加载 weather_agent.py
 spec = importlib.util.spec_from_file_location("weather_agent", "weather_agent.py")
@@ -9,6 +12,7 @@ spec.loader.exec_module(weather_agent)
 
 
 class TestRunAgent(unittest.TestCase):
+    @unittest.skipIf(SKIP_AGENT_TEST, "DEEPSEEK_API_KEY 未设置，跳过集成测试")
     @patch("requests.get")
     def test_full_weather_flow(self, mock_get):
         mock_response = MagicMock()
