@@ -45,6 +45,8 @@ def get_exchange_rate(from_currency, to_currency):
         return f"汇率查询出错：{str(e)}"
 
 FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
+MAX_RETRIES = 2
+MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4
 
 def log_tool(func):
     @functools.wraps(func)

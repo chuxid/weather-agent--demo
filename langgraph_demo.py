@@ -13,6 +13,7 @@ from tools_common import (
     get_exchange_rate as _get_exchange_rate,
     log_tool,
     FAILURE_KEYWORDS,
+    MAX_TOOL_CALLS_BEFORE_GIVE_UP,
 )
 
 # ========== 1. 工具定义区 ==========
@@ -155,7 +156,7 @@ def retry_condition(state: MessagesState):
             last_user_idx = i
             break
     tool_count = sum(1 for m in messages[last_user_idx + 1:] if m.type == "tool")
-    if tool_count >= 4:
+    if tool_count >= MAX_TOOL_CALLS_BEFORE_GIVE_UP:
         print("重试耗尽，返回 give_up")
         return "give_up"
     print("检测到工具失败，返回 retry")

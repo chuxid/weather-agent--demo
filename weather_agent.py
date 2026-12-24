@@ -2,7 +2,7 @@ from openai import OpenAI
 import json
 import os
 import time
-from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS
+from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS,MAX_RETRIES
 
 
 # ========== 1. 工具定义区 ==========
@@ -112,7 +112,7 @@ def run_agent(user_input, messages):
                 is_failure = any(kw in result for kw in FAILURE_KEYWORDS)
                 if is_failure:
                     retry_count += 1
-                    if retry_count >= 2:
+                    if retry_count >= MAX_RETRIES:
                         final_answer = "抱歉，工具多次调用失败，我暂时无法完成这个查询，请稍后再试。"
                         return final_answer, messages
                 messages.append({
