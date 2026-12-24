@@ -16,11 +16,11 @@ def main():
     mode = sys.argv[1].lower()
     python = get_python()
     if mode == "handwritten":
-        script = "weather _agent.py"
+        script = "weather_agent.py"
     elif mode == "langgraph":
         script = "langgraph_demo.py"
     else:
-        print(f"未知模式：{mode}，可选 handwritten 或 langgraph")
+        print(f"未知模式：{mode}，可�?handwritten �?langgraph")
         return
     print(f"使用 Python：{python}")
     print(f"运行脚本：{script}")

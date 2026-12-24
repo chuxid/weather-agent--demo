@@ -1,153 +1,153 @@
 # 天气查询 Agent（手写工具调用循环）
 
-这个项目记录了我从零手写 Agent 工具调用循环，到用 LangGraph 对照实现，再到扩展为多工具、多轮对话、带规划节点、计划校验和重试机制的 Agent 的完整过程。每个技术点后面都有对应的真实调试记录。
+这个项目记录了我从零手写 Agent 工具调用循环，到�?LangGraph 对照实现，再到扩展为多工具、多轮对话、带规划节点、计划校验和重试机制�?Agent 的完整过程。每个技术点后面都有对应的真实调试记录�?
 
-## 项目做什么
+## 项目做什�?
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
+用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版�?LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点�?`retry_condition` 条件边；手写版也增加�?`FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底�?
 
-两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
+两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数抽到了共享模块 `tools_common.py`，两个版本都从这里导入�?
 
 ## 项目结构
 
 | 文件 | 职责 |
 |------|------|
-| `weather _agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
-| `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
+| `weather_agent.py` | 手写�?Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
+| `langgraph_demo.py` | LangGraph 对照版：`planner` �?`plan_validator` �?`agent` �?`tools` 图结构，`checkpointer` 管理状态，`retry_condition` �?`give_up` 节点 |
 | `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS` |
-| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支 |
-| `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
-| `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
+| `test_tools.py` | 单元测试�? 个测试，�?`unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分�?|
+| `run.py` | 统一命令行入口：`python run.py handwritten` �?`python run.py langgraph`，自动选择 venv �?Python |
+| `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对�?|
 
 ## 怎么运行
 
-详细步骤见 [SETUP.md](SETUP.md)，包括依赖安装、环境变量设置、两个脚本的运行命令和常见问题对照。简要版：
+详细步骤�?[SETUP.md](SETUP.md)，包括依赖安装、环境变量设置、两个脚本的运行命令和常见问题对照。简要版�?
 
-1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
-2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
-3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版；`run.py` 会自动检测并使用 PyCharm venv 的 Python
+1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`�?
+2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终�?
+3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版；`run.py` 会自动检测并使用 PyCharm venv �?Python
 4. 运行单元测试：`python test_tools.py`
 
-也可以直接运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出。
+也可以直接运�?`weather_agent.py` �?`langgraph_demo.py`，输入问题后回车；输�?`exit` 退出�?
 
 ## 技术点
 
-- 手写工具调用循环，未使用 LangChain、LangGraph 等框架
-- 用 JSON Schema 描述工具参数，模型输出结构化的 `tool_calls`
+- 手写工具调用循环，未使用 LangChain、LangGraph 等框�?
+- �?JSON Schema 描述工具参数，模型输出结构化�?`tool_calls`
 - 通过 `tool_call_id` 将工具结果与模型请求对应
 - 支持多工具调用：模型可在同一轮请求多个工具，代码遍历 `msg.tool_calls` 逐个执行
-- 设置最大轮数（`range(5)`）作为终止条件
-- 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
-- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超时/出错/没有数据/失败/无法解析”等特征词时计数，累计到 2 次返回固定兜底回答
-- 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
-- 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
-- 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
-- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问答
-- 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全或推算
+- 设置最大轮数（`range(5)`）作为终止条�?
+- 手写�?`run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
+- 手写�?`run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超�?出错/没有数据/失败/无法解析”等特征词时计数，累计到 2 次返回固定兜底回�?
+- 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工�?
+- 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY �?EUR`
+- 支持多轮对话：`messages` �?`while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
+- 历史裁剪按轮进行：找出所有用户消息的位置，保留最�?`MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散；`MAX_ROUNDS = 1` 仍保留上一轮完整问�?
+- 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全或推�?
 - 汇率工具描述明确要求使用 ISO 4217 三字母代码，实测“美元兑人民币”时模型正确填写 `USD/CNY`
 - `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言
-- `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口径
+- `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口�?
 - `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤
-- `planner_node` 增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；过滤后为空时使用兜底计划，兜底句明确列出“问天气调天气工具、问时间调时间工具、问汇率调汇率工具”
-- 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，从纯关键词检测扩展为模型判断 + 关键词兜底：用 `planner_llm` 判断计划是否只包含三个工具能完成的内容，返回 JSON `{feasible, unsupported_steps}`；JSON 解析失败时回退到关键词检测
-- `agent_node` 也增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；截断后为空则返回“抱歉，我暂时无法完成这个查询”
-- `planner` 提示词加强为“输出只会被程序当作纯文本读取，不要输出任何尖括号或 XML 样式的标记”，实测连续八次“北京现在几点”均未出现 DSML 标记
-- `limited_tools_condition` 改为按当前轮统计：只数最后一条 human 消息之后的 tool 消息，避免 `checkpointer` 模式下历史累积误触发上限
-- LangGraph 版在 `tools` 和 `agent` 之间加入 `retry_condition` 条件边：检测最后一条 tool 消息是否含“超时/出错/没有数据/失败/无法解析”等失败特征词，命中且当前轮工具调用次数未到 4 时返回 `retry` 回到 agent 重试，次数耗尽则走 `give_up` 节点返回固定兜底回答
-- `get_current_time` 对超时/异常加重试（最多 2 次）
+- `planner_node` 增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；过滤后为空时使用兜底计划，兜底句明确列出“问天气调天气工具、问时间调时间工具、问汇率调汇率工具�?
+- �?`planner` �?`agent` 之间加入 `plan_validator` 节点，从纯关键词检测扩展为模型判断 + 关键词兜底：�?`planner_llm` 判断计划是否只包含三个工具能完成的内容，返回 JSON `{feasible, unsupported_steps}`；JSON 解析失败时回退到关键词检�?
+- `agent_node` 也增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；截断后为空则返回“抱歉，我暂时无法完成这个查询�?
+- `planner` 提示词加强为“输出只会被程序当作纯文本读取，不要输出任何尖括号或 XML 样式的标记”，实测连续八次“北京现在几点”均未出�?DSML 标记
+- `limited_tools_condition` 改为按当前轮统计：只数最后一�?human 消息之后�?tool 消息，避�?`checkpointer` 模式下历史累积误触发上限
+- LangGraph 版在 `tools` �?`agent` 之间加入 `retry_condition` 条件边：检测最后一�?tool 消息是否含“超�?出错/没有数据/失败/无法解析”等失败特征词，命中且当前轮工具调用次数未到 4 时返�?`retry` 回到 agent 重试，次数耗尽则走 `give_up` 节点返回固定兜底回答
+- `get_current_time` 对超�?异常加重试（最�?2 次）
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
-- `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名（如 `Asia/Shanghai`），返回当地时间和星期；实测北京与纽约相差 13 小时
-- 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据；`plan_validator` 未误触发
-- 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
-- 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
-- LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表，与手写版的 `TOOLS` 注册表结构对齐
-- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器和 `FAILURE_KEYWORDS`。`weather _agent.py` 和 `langgraph_demo.py` 都从共享模块导入，改一处逻辑两边生效
+- `get_current_time` 接入 timeapi.io 真实时区接口，参数改�?IANA 时区名（�?`Asia/Shanghai`），返回当地时间和星期；实测北京与纽约相�?13 小时
+- 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版�?LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据；`plan_validator` 未误触发
+- 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装�?`run_agent(user_input, messages)` 函数
+- �?`register_tool` �?`TOOLS` 列表统一管理工具函数�?schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写�?`if/elif` 分支
+- LangGraph 版也�?`TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表，与手写版的 `TOOLS` 注册表结构对�?
+- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器和 `FAILURE_KEYWORDS`。`weather_agent.py` �?`langgraph_demo.py` 都从共享模块导入，改一处逻辑两边生效
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
-- LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对齐
-- 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
-- API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位符
-- LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
-- 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
-- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s，不依赖外部 API 可用性
-- 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
+- LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对�?
+- 两个版本的工具调用都加了日志：手写版�?`run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具�?| 参数 | 耗时 | 结果摘要`
+- API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中，推送前无需手动替换占位�?
+- LangGraph 版三�?`@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
+- 添加独立的启动说�?`SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对�?
+- `test_tools.py` �?`unittest.mock.patch` 替换 `requests.get`，为三个工具构造假�?JSON 响应，覆盖正常、异常、超时分支（�?8 个测试），运行耗时 0.002s，不依赖外部 API 可用�?
+- 添加统一命令行入�?`run.py`，接�?`handwritten` �?`langgraph` 参数，自动检测并使用 PyCharm venv �?Python 启动对应脚本
 
 ## LangGraph 对照实现
 
-`langgraph_demo.py` 用 LangGraph 复现了同样的 Agent，用于对照手写循环与框架封装的差异：
+`langgraph_demo.py` �?LangGraph 复现了同样的 Agent，用于对照手写循环与框架封装的差异：
 
-- 手写的 `messages` 列表 → `MessagesState` 自动管理状态
-- 手写的 `if not msg.tool_calls: break` → `tools_condition` 条件边
-- 手写的 `for tool_call in msg.tool_calls` 执行循环 → `ToolNode(tools)` 自动分发执行
+- 手写�?`messages` 列表 �?`MessagesState` 自动管理状�?
+- 手写�?`if not msg.tool_calls: break` �?`tools_condition` 条件�?
+- 手写�?`for tool_call in msg.tool_calls` 执行循环 �?`ToolNode(tools)` 自动分发执行
 
-**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。后续发现 `checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计。
+**轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统�?`role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版�?`range(1)` 的提前终止行为一致。后续发�?`checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计�?
 
-**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API。
+**多轮对话与工具对�?*：LangGraph 版本支持多轮对话，工具集已与手写版对齐（天气、时间、汇率），且三个工具均已接入真实 API�?
 
-**system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致。
+**system 提示与按轮裁剪同�?*：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天�?�?汇率呢）行为与手写版一致�?
 
-**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动传 `messages`，历史由框架自动管理。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理解 `thread_id` 和持久化机制。
+**checkpointer 实验**：用 `MemorySaver` + `thread_id` 替代手动�?`messages`，历史由框架自动管理。对比结论：手动传历史更直白、控制权在开发者手里；`checkpointer` 代码更干净，适合多用户服务端场景，但需要理�?`thread_id` 和持久化机制�?
 
-**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。
+**planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”�?
 
-**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制。
+**plan_validator 节点实验**：在 `planner` �?`agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制�?
 
-**工具失败与重试实验**：临时把 wttr.in 地址改为不存在的域名，模拟工具失败。手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据。LangGraph 版触发 `retry_condition` 的“检测到工具失败，返回 retry”，agent 看到失败结果后如实回答；把重试上限临时改为 1 后触发“重试耗尽，返回 give_up”，返回固定兜底回答。
+**工具失败与重试实�?*：临时把 wttr.in 地址改为不存在的域名，模拟工具失败。手写版�?LangGraph 版均在工具返回错误后如实告知用户查询失败（DNS 解析失败），未编造天气数据。LangGraph 版触�?`retry_condition` 的“检测到工具失败，返�?retry”，agent 看到失败结果后如实回答；把重试上限临时改�?1 后触发“重试耗尽，返�?give_up”，返回固定兜底回答�?
 
-**相同测试序列下的行为对比**：手写版和 LangGraph 版在“北京天气 → 汇率呢”时行为一致，都正确追问货币对。在“那上海呢”这种指代不明确的问题上出现差异：手写版倾向于猜测用户意图并混合回答；LangGraph 版因有 `planner` 节点，先输出“不确定指哪一项”的计划，再由 agent 列出选项请用户澄清，行为更克制。
+**相同测试序列下的行为对比**：手写版�?LangGraph 版在“北京天�?�?汇率呢”时行为一致，都正确追问货币对。在“那上海呢”这种指代不明确的问题上出现差异：手写版倾向于猜测用户意图并混合回答；LangGraph 版因�?`planner` 节点，先输出“不确定指哪一项”的计划，再�?agent 列出选项请用户澄清，行为更克制�?
 
 ## 踩过的坑
 
-- **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失。
-- **最大轮数设为 1 时没有最终输出**：模型第一轮只请求调用工具，需要第二轮才能基于工具结果生成回答。
-- **曾接入 OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改用 wttr.in。
-- **真实天气数据与模拟数据差异大**：接入 wttr.in 后，北京实测为“烟霾，-6°C，湿度 69%”，而非模拟数据的“晴，25°C”。
-- **真实汇率数据与模拟数据差异大**：接入 frankfurter 后，USD→CNY 返回 6.7118，而非模拟数据的 7.25；返回的是最近交易日数据，不是实时报价。
-- **timeapi.io 的返回字段是下划线风格**：`date_time`、`day_of_week`，不是驼峰 `dateTime`、`dayOfWeek`。
-- **timeapi.io 的 API 路径需要 `/api/v1/` 前缀**：少了 `v1` 会返回错误。
-- **timeapi.io 偶发失败**：连续测试中偶尔返回错误，即使加重试（最多 2 次）也无法完全消除。agent 会如实告知“时间查询出错”，不会编造时间。
-- **API Key 泄露到 GitHub 历史**：早期提交中硬编码了真实 Key，用 `git-filter-repo --replace-text` 重写全部 53 个提交将其替换为 `REDACTED-KEY`，再强制推送。**Key 本身必须先在平台上撤销**。
-- **`git-filter-repo` 会自动移除 `origin` 远程**：清理后需要重新 `git remote add origin ...`，并重新设置分支跟踪。
-- **API Key 改为环境变量后报 Missing credentials**：设置环境变量后没有重启 PyCharm/终端。
-- **DeepSeek 余额不足导致 402**：`Insufficient Balance` 是账户余额用完。
-- **本地与远程同时修改同一文件导致合并冲突**：手动删除冲突标记、保留需要的代码后重新提交解决。
-- **GitHub HTTPS 推送连接被重置**：改用 SSH over 443 后推送稳定。
-- **实验值忘记恢复**：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改回 5 就提交了。
-- **多轮记忆可能引入上下文干扰**：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上。
-- **裁剪阈值影响模型行为**：阈值设为 4 时，模型丢失上一轮天气上下文；阈值设为 20 时，模型保留上下文并自行补全默认货币对 USD→CNY。
-- **`@tool` 装饰器要求 docstring**：LangGraph 版添加汇率工具时，函数缺少 docstring 导致 `ValueError`。
-- **`@log_tool` 必须放在 `@tool` 下面**：装饰器从下往上应用，`@log_tool` 先包装原函数，`@tool` 再把包装后的函数转成 LangChain 工具；顺序反过来日志不生效或报错。
-- **system 提示能约束补全倾向**：加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问。
-- **裁剪逻辑混用字典和对象取 role**：用 `(m["role"] if isinstance(m, dict) else m.role)` 统一取 role。
-- **按轮裁剪的边界**：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，指代能力不会完全丢失。
-- **`compile` 后加边无效**：所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次。
-- **`agent_node` 里嵌套调用 `llm.invoke`**：正确写法是 `llm.invoke([system_msg] + state["messages"])`。
-- **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型把参数填成了中文；明确要求 ISO 4217 三字母代码后修复。
-- **`planner_node` 里打印语句位置错误**：打印语句必须放在赋值之后。
-- **`planner_node` 输出工具调用标记**：在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言，但偶发。
-- **模型在工具失败时自行推算**：加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。
-- **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
-- **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出三个工具的能力边界后，planner 只输出可执行步骤。
-- **`git pull` 时 vim 编辑器不可用**：可用 `git commit -m "merge"` 手动完成合并提交。
-- **`run_agent` 里 `return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` 为 `None`。
-- **`planner` 和 `agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：加强提示词并加输出过滤后有所缓解，但仍需持续观察。
-- **兜底计划最初过于模糊**：兜底句写成“查询计划：调用相关工具获取信息”，agent 没有发起工具调用；改成明确列出场景到工具的映射后修复。
-- **`plan_validator` 的关键词检测有边界**：它只能拦住“计划要求查询不支持内容”，拦不住“计划自己说明不支持”。
-- **模型校验器只能校验“计划里写了什么”**：用户要中间价，planner 降级成查汇率，校验器判定可行，agent 照做并说明限制。
-- **`limited_tools_condition` 在 `checkpointer` 模式下误触发**：统计整个会话历史的 tool 消息数，连续对话几次后撞上限、最终回答为空。改成只统计最后一条 human 消息之后的 tool 消息后解决。
-- **工具失败时的错误信息会传给模型**：把 wttr.in 地址改为不存在的域名后，两个版本都如实告知“查询失败（DNS 解析失败）”，没有编造数据。
-- **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5。
-- **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常。
-- **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug。
-- **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据，不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
-- **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
-- **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常。
-- **测试最初依赖真实 API**：7 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒。
-- **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。
-- **PowerShell 的 `python` 与 PyCharm venv 不一致**：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，直接 `python langgraph_demo.py` 报 `ModuleNotFoundError`。用 venv 的完整路径或 `run.py` 统一入口解决。
+- **`NameError: name 'final_answer' is not defined`**：`final_answer = None` 的初始化位置不对或丢失�?
+- **最大轮数设�?1 时没有最终输�?*：模型第一轮只请求调用工具，需要第二轮才能基于工具结果生成回答�?
+- **曾接�?OpenWeatherMap 真实 API**：国内网络访问不稳定，频繁超时，最终改�?wttr.in�?
+- **真实天气数据与模拟数据差异大**：接�?wttr.in 后，北京实测为“烟霾，-6°C，湿�?69%”，而非模拟数据的“晴�?5°C”�?
+- **真实汇率数据与模拟数据差异大**：接�?frankfurter 后，USD→CNY 返回 6.7118，而非模拟数据�?7.25；返回的是最近交易日数据，不是实时报价�?
+- **timeapi.io 的返回字段是下划线风�?*：`date_time`、`day_of_week`，不是驼�?`dateTime`、`dayOfWeek`�?
+- **timeapi.io �?API 路径需�?`/api/v1/` 前缀**：少�?`v1` 会返回错误�?
+- **timeapi.io 偶发失败**：连续测试中偶尔返回错误，即使加重试（最�?2 次）也无法完全消除。agent 会如实告知“时间查询出错”，不会编造时间�?
+- **API Key 泄露�?GitHub 历史**：早期提交中硬编码了真实 Key，用 `git-filter-repo --replace-text` 重写全部 53 个提交将其替换为 `REDACTED-KEY`，再强制推送�?*Key 本身必须先在平台上撤销**�?
+- **`git-filter-repo` 会自动移�?`origin` 远程**：清理后需要重�?`git remote add origin ...`，并重新设置分支跟踪�?
+- **API Key 改为环境变量后报 Missing credentials**：设置环境变量后没有重启 PyCharm/终端�?
+- **DeepSeek 余额不足导致 402**：`Insufficient Balance` 是账户余额用完�?
+- **本地与远程同时修改同一文件导致合并冲突**：手动删除冲突标记、保留需要的代码后重新提交解决�?
+- **GitHub HTTPS 推送连接被重置**：改�?SSH over 443 后推送稳定�?
+- **实验值忘记恢�?*：把 LangGraph 轮数上限临时改成 1 做实验后，忘记改�?5 就提交了�?
+- **多轮记忆可能引入上下文干�?*：先问“北京天气”再问“汇率呢”，手写版在长历史下把“北京”错误关联到汇率查询上�?
+- **裁剪阈值影响模型行�?*：阈值设�?4 时，模型丢失上一轮天气上下文；阈值设�?20 时，模型保留上下文并自行补全默认货币�?USD→CNY�?
+- **`@tool` 装饰器要�?docstring**：LangGraph 版添加汇率工具时，函数缺�?docstring 导致 `ValueError`�?
+- **`@log_tool` 必须放在 `@tool` 下面**：装饰器从下往上应用，`@log_tool` 先包装原函数，`@tool` 再把包装后的函数转成 LangChain 工具；顺序反过来日志不生效或报错�?
+- **system 提示能约束补全倾向**：加入“必须追问货币对”的 system 提示后，模型停止调用工具并明确追问�?
+- **裁剪逻辑混用字典和对象取 role**：用 `(m["role"] if isinstance(m, dict) else m.role)` 统一�?role�?
+- **按轮裁剪的边�?*：`MAX_ROUNDS = 1` 时仍保留上一轮完整问答，指代能力不会完全丢失�?
+- **`compile` 后加边无�?*：所有节点和边必须在 `compile` 之前定义，`compile` 只调用一次�?
+- **`agent_node` 里嵌套调�?`llm.invoke`**：正确写法是 `llm.invoke([system_msg] + state["messages"])`�?
+- **工具描述中的中文示例影响参数填写**：汇率工具的 `description` 写了“比如美元兑人民币”，模型把参数填成了中文；明确要�?ISO 4217 三字母代码后修复�?
+- **`planner_node` 里打印语句位置错�?*：打印语句必须放在赋值之后�?
+- **`planner_node` 输出工具调用标记**：在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言，但偶发�?
+- **模型在工具失败时自行推算**：加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”�?
+- **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中明确禁止追问后，agent 恢复直接调用工具�?
+- **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出三个工具的能力边界后，planner 只输出可执行步骤�?
+- **`git pull` �?vim 编辑器不可用**：可�?`git commit -m "merge"` 手动完成合并提交�?
+- **`run_agent` �?`return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` �?`None`�?
+- **`planner` �?`agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：加强提示词并加输出过滤后有所缓解，但仍需持续观察�?
+- **兜底计划最初过于模�?*：兜底句写成“查询计划：调用相关工具获取信息”，agent 没有发起工具调用；改成明确列出场景到工具的映射后修复�?
+- **`plan_validator` 的关键词检测有边界**：它只能拦住“计划要求查询不支持内容”，拦不住“计划自己说明不支持”�?
+- **模型校验器只能校验“计划里写了什么�?*：用户要中间价，planner 降级成查汇率，校验器判定可行，agent 照做并说明限制�?
+- **`limited_tools_condition` �?`checkpointer` 模式下误触发**：统计整个会话历史的 tool 消息数，连续对话几次后撞上限、最终回答为空。改成只统计最后一�?human 消息之后�?tool 消息后解决�?
+- **工具失败时的错误信息会传给模�?*：把 wttr.in 地址改为不存在的域名后，两个版本都如实告知“查询失败（DNS 解析失败）”，没有编造数据�?
+- **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5�?
+- **整理代码结构�?URL 和字段名被改回旧�?*：`get_current_time` �?URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小�?`/time/` �?`day_of_week` 后恢复正常�?
+- **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug�?
+- **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据，不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”�?
+- **`weather_agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决�?
+- **`get_weather` �?URL 被误改成 `wttr.in.in`**：导致工具返�?DNS 解析失败，触�?`retry_condition` 的“检测到工具失败，返�?retry”。改�?`wttr.in` 后恢复正常�?
+- **测试最初依赖真�?API**�? 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒�?
+- **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累�?1 次�?
+- **PowerShell �?`python` �?PyCharm venv 不一�?*：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` �?`langgraph` 只装�?PyCharm 项目�?venv 里，直接 `python langgraph_demo.py` �?`ModuleNotFoundError`。用 venv 的完整路径或 `run.py` 统一入口解决�?
 
-## 下一步
+## 下一�?
 
-- 把 `FAILURE_KEYWORDS` 和 `retry_count` 的阈值做成可配置参数
-- 给项目加一个简单的 GitHub Actions 工作流，每次 push 自动跑 `test_tools.py`
-- 考虑把 `tools_common.py` 的 `get_current_time` 重试次数也做成可配置
+- �?`FAILURE_KEYWORDS` �?`retry_count` 的阈值做成可配置参数
+- 给项目加一个简单的 GitHub Actions 工作流，每次 push 自动�?`test_tools.py`
+- 考虑�?`tools_common.py` �?`get_current_time` 重试次数也做成可配置
