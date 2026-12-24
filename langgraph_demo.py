@@ -191,12 +191,15 @@ app = graph.compile(checkpointer=memory)
 
 config = {"configurable": {"thread_id": "user-plan-1"}}
 
-while True:
-    user_input = input("你：")
-    if user_input.lower() == "exit":
-        break
-    result = app.invoke(
-        {"messages": [{"role": "user", "content": user_input}]},
-        config=config
-    )
-    print("最终回答：", result["messages"][-1].content)
+if __name__ == "__main__":
+    config = {"configurable": {"thread_id": "user-plan-1"}}
+
+    while True:
+        user_input = input("你：")
+        if user_input.lower() == "exit":
+            break
+        result = app.invoke(
+            {"messages": [{"role": "user", "content": user_input}]},
+            config=config
+        )
+        print("最终回答：", result["messages"][-1].content)
