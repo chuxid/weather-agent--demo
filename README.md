@@ -73,6 +73,7 @@
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
 - 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py`
 - 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证；这是 CI 跑通的关键修复
+- 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 
 ## LangGraph 对照实现
 
@@ -154,6 +155,7 @@
 - **PyCharm 终端自动激活 `.venv`**：即使删了 `HomeFiles\.venv`，PyCharm 终端仍显示 `(.venv)`，因为 `Settings → Tools → Terminal → 激活 virtualenv` 默认勾选。取消勾选并重开终端后，提示符不再带 venv。
 - **PyCharm 删除 `.venv` 后弹窗报错**：删掉 `HomeFiles\.venv` 后 PyCharm 找不到旧解释器路径，弹窗“未找到环境”。把项目解释器改为系统 Python 或重新配置后解决。
 - **GitHub Actions 的 Node.js 20 弃用警告**：`actions/checkout@v4`、`actions/setup-python@v5` 会提示 Node 20 弃用，但不影响测试结果，可忽略。
+- **PyCharm 里的 venv 与系统 Python 不一致**：直接点 PyCharm 运行 `langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langgraph'`，因为 `HomeFiles\.venv` 里没装；而 `python run.py langgraph` 会用 `PyCharmHome\.venv`（有依赖）。这是环境不一致导致的，用统一入口或给对应 venv 装包解决。
 
 ## 下一步
 
