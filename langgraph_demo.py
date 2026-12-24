@@ -14,6 +14,7 @@ from tools_common import (
     log_tool,
     FAILURE_KEYWORDS,
     MAX_TOOL_CALLS_BEFORE_GIVE_UP,
+    MAX_TOOL_CALLS,
 )
 
 # ========== 1. 工具定义区 ==========
@@ -131,7 +132,7 @@ def limited_tools_condition(state: MessagesState):
             last_user_idx = i
             break
     tool_count = sum(1 for m in messages[last_user_idx + 1:] if m.type == "tool")
-    if tool_count >= 5:
+    if tool_count >= MAX_TOOL_CALLS:
         print("触发上限，返回 END")
         return END
     print("未触发上限，返回 tools_condition")

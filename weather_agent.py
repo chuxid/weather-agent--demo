@@ -2,7 +2,7 @@ from openai import OpenAI
 import json
 import os
 import time
-from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS,MAX_RETRIES
+from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS, MAX_RETRIES, MAX_ROUNDS, MAX_LOOP_ITERATIONS, MAX_TOOL_CALLS
 
 
 # ========== 1. 工具定义区 ==========
@@ -77,7 +77,7 @@ def run_agent(user_input, messages):
     tool_call_count = 0 # 新增计数器
     retry_count = 0
 
-    for i in range(5):  # 最多循环 5 次，防止死循环
+    for i in range(MAX_LOOP_ITERATIONS):  # 最多循环 5 次，防止死循环
         response = client.chat.completions.create(
             model="deepseek-chat",
             messages=[{"role": "system", "content": SYSTEM_PROMPT}] + messages,
@@ -99,7 +99,7 @@ def run_agent(user_input, messages):
         # 逐个执行它请求的工具
         for tool_call in msg.tool_calls:
             tool_call_count += 1
-            if tool_call_count > 5:
+            if tool_call_count > MAX_TOOL_CALLS:
                 print(f"工具调用次数超过上限，停止执行")
                 return final_answer, messages
             tool = next((t for t in TOOLS if t["name"] == tool_call.function.name), None)
@@ -130,9 +130,6 @@ if __name__ == "__main__":
         user_input = input("你：")
         if user_input.lower() == "exit":
             break
-
-        MAX_ROUNDS = 3  # 保留最近 3 轮
-
         user_indices = [
             i for i, m in enumerate(messages)
             if (m["role"] if isinstance(m,dict) else m.role) == "user"

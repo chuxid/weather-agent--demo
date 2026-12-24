@@ -2,6 +2,13 @@ import requests
 import time
 import functools
 
+FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
+MAX_RETRIES = 2
+MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4
+MAX_ROUNDS = 3
+MAX_LOOP_ITERATIONS = 5
+MAX_TOOL_CALLS = 5
+
 def get_weather(city):
     url = f"https://wttr.in/{city}?format=j1"
     try:
@@ -16,8 +23,6 @@ def get_weather(city):
         return "天气查询超时，请稍后重试"
     except Exception as e:
         return f"天气查询出错：{str(e)}"
-
-MAX_RETRIES = 2
 
 def get_current_time(timezone):
     url = f"https://timeapi.io/api/v1/time/current/zone?timeZone={timezone}"
@@ -50,9 +55,6 @@ def get_exchange_rate(from_currency, to_currency):
         return "汇率查询超时，请稍后重试"
     except Exception as e:
         return f"汇率查询出错：{str(e)}"
-
-FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
-MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4
 
 def log_tool(func):
     @functools.wraps(func)
