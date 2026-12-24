@@ -134,6 +134,16 @@
 - **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。这和 LangGraph 版“retry 回到 agent 但 agent 选择直接回答”的行为一致；要让兜底触发可把 `retry_count >= 2` 临时改成 `>= 1` 验证。
 - **PowerShell 的 `python` 与 PyCharm venv 不一致**：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，直接 `python langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langchain_openai'`。用 venv 的完整路径 `& "C:\Users\s2044\PycharmProjects\PyCharmHome\.venv\Scripts\python.exe" langgraph_demo.py` 运行解决。
 
+## 项目结构
+
+| 文件 | 职责 |
+|------|------|
+| `weather _agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
+| `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
+| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS` |
+| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支 |
+| `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
+
 ## 下一步
 
 - 给 README 加一个“项目结构”小节，列出每个文件的职责
