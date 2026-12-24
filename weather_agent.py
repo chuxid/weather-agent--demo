@@ -5,11 +5,6 @@ import time
 from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS
 
 
-client = OpenAI(
-    api_key=os.environ.get("DEEPSEEK_API_KEY"),
-    base_url="https://api.deepseek.com/v1"
-)
-
 # ========== 1. 工具定义区 ==========
 def register_tool(name, func, description, parameters):
     return {
@@ -73,6 +68,10 @@ SYSTEM_PROMPT = ("当用户询问汇率但没有指定货币对时，必须先�
 
 # ========== 3. 循环与运行区 ==========
 def run_agent(user_input, messages):
+    client = OpenAI(
+        api_key=os.environ.get("DEEPSEEK_API_KEY"),
+        base_url="https://api.deepseek.com/v1"
+    )
     messages.append({"role": "user", "content": user_input})
     final_answer = None
     tool_call_count = 0 # 新增计数器

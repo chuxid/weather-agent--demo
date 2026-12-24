@@ -20,7 +20,7 @@ def main():
     elif mode == "langgraph":
         script = "langgraph_demo.py"
     else:
-        print(f"未知模式：{mode}，可�?handwritten �?langgraph")
+        print(f"未知模式：{mode}，可选 handwritten 或 langgraph")
         return
     print(f"使用 Python：{python}")
     print(f"运行脚本：{script}")
