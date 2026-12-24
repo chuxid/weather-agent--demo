@@ -17,18 +17,25 @@ def get_weather(city):
     except Exception as e:
         return f"天气查询出错：{str(e)}"
 
+MAX_RETRIES = 2
+
 def get_current_time(timezone):
     url = f"https://timeapi.io/api/v1/time/current/zone?timeZone={timezone}"
-    try:
-        response = requests.get(url, timeout=10)
-        data = response.json()
-        if "date_time" in data:
-            return f"{timezone} 当前时间：{data['date_time']}（{data.get('day_of_week', '')}）"
-        return f"没有 {timezone} 的时区数据"
-    except requests.exceptions.Timeout:
-        return "时间查询超时，请稍后重试"
-    except Exception as e:
-        return f"时间查询出错：{str(e)}"
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = requests.get(url, timeout=10)
+            data = response.json()
+            if "date_time" in data:
+                return f"{timezone} 当前时间：{data['date_time']}（{data.get('day_of_week', '')}）"
+            return f"没有 {timezone} 的时区数据"
+        except requests.exceptions.Timeout:
+            if attempt == MAX_RETRIES - 1:
+                return "时间查询超时，请稍后重试"
+            continue
+        except Exception as e:
+            if attempt == MAX_RETRIES - 1:
+                return f"时间查询出错：{str(e)}"
+            continue
 
 def get_exchange_rate(from_currency, to_currency):
     url = f"https://api.frankfurter.app/latest?from={from_currency}&to={to_currency}"
@@ -45,7 +52,6 @@ def get_exchange_rate(from_currency, to_currency):
         return f"汇率查询出错：{str(e)}"
 
 FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
-MAX_RETRIES = 2
 MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4
 
 def log_tool(func):
