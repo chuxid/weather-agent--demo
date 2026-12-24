@@ -8,16 +8,27 @@
 
 两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
 
+## 项目结构
+
+| 文件 | 职责 |
+|------|------|
+| `weather _agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
+| `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
+| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS` |
+| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支 |
+| `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
+| `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
+
 ## 怎么运行
 
 详细步骤见 [SETUP.md](SETUP.md)，包括依赖安装、环境变量设置、两个脚本的运行命令和常见问题对照。简要版：
 
 1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
-3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
+3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版；`run.py` 会自动检测并使用 PyCharm venv 的 Python
 4. 运行单元测试：`python test_tools.py`
 
-注意：`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，PowerShell 里的 `python` 指向系统 Python 3.14。跑 `langgraph_demo.py` 时用 venv 的完整路径：`& "C:\Users\s2044\PycharmProjects\PyCharmHome\.venv\Scripts\python.exe" langgraph_demo.py`。
+也可以直接运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出。
 
 ## 技术点
 
@@ -27,7 +38,7 @@
 - 支持多工具调用：模型可在同一轮请求多个工具，代码遍历 `msg.tool_calls` 逐个执行
 - 设置最大轮数（`range(5)`）作为终止条件
 - 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
-- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超时/出错/没有数据/失败/无法解析”等特征词时计数，累计到 2 次返回固定兜底回答。与 LangGraph 版的 `retry_condition` + `give_up` 逻辑对齐
+- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超时/出错/没有数据/失败/无法解析”等特征词时计数，累计到 2 次返回固定兜底回答
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
@@ -51,7 +62,7 @@
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
 - LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表，与手写版的 `TOOLS` 注册表结构对齐
-- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器和 `FAILURE_KEYWORDS`。`weather _agent.py` 和 `langgraph_demo.py` 都从共享模块导入，改一处逻辑两边生效；LangGraph 版保留 `@tool` 和 `@log_tool` 装饰器，函数体委托给共享模块的别名函数
+- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器和 `FAILURE_KEYWORDS`。`weather _agent.py` 和 `langgraph_demo.py` 都从共享模块导入，改一处逻辑两边生效
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对齐
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
@@ -59,6 +70,7 @@
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API（wttr.in、timeapi.io、frankfurter），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`，列出依赖、环境变量设置、两个脚本的运行命令和常见问题对照
 - `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s，不依赖外部 API 可用性
+- 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
 
 ## LangGraph 对照实现
 
@@ -127,25 +139,15 @@
 - **手写版工具调用次数上限的验证**：把 `tool_call_count > 5` 临时改成 `> 1`，跑复杂问题后确认在第一次工具调用后即打印“工具调用次数超过上限，停止执行”并返回 `None`，验证后改回 5。
 - **整理代码结构时 URL 和字段名被改回旧版**：`get_current_time` 的 URL 一度写回大写的 `/Time/`，字段名写回 `dayOfWeek`。改回小写 `/time/` 和 `day_of_week` 后恢复正常。
 - **重试条件边触发后 agent 可能不继续调工具**：`retry_condition` 检测到工具失败返回 `retry` 回到 agent，但 agent 可能判断“这是服务端问题，再试也没用”而直接给出失败回答。这是合理行为，不是 bug。
-- **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据（“不存在的城市：Patchy rain nearby，温度 19°C”），不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
+- **wttr.in 对未知城市不返回错误**：`get_weather("不存在的城市")` 返回的是模糊匹配的天气数据，不是错误字符串。工具函数不能依赖它校验城市名，测试断言也相应放宽为“返回字符串、不抛异常”。
 - **`weather _agent.py` 被导入时会执行主循环**：模块底部的 `while True` 没有保护，导入时卡在 `input("你：")`，单元测试根本跑不起来。用 `if __name__ == "__main__":` 包裹主循环后解决。
 - **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常。
 - **测试最初依赖真实 API**：7 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒。
-- **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。这和 LangGraph 版“retry 回到 agent 但 agent 选择直接回答”的行为一致；要让兜底触发可把 `retry_count >= 2` 临时改成 `>= 1` 验证。
-- **PowerShell 的 `python` 与 PyCharm venv 不一致**：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，直接 `python langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langchain_openai'`。用 venv 的完整路径 `& "C:\Users\s2044\PycharmProjects\PyCharmHome\.venv\Scripts\python.exe" langgraph_demo.py` 运行解决。
-
-## 项目结构
-
-| 文件 | 职责 |
-|------|------|
-| `weather _agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
-| `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
-| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS` |
-| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支 |
-| `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
+- **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。
+- **PowerShell 的 `python` 与 PyCharm venv 不一致**：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，直接 `python langgraph_demo.py` 报 `ModuleNotFoundError`。用 venv 的完整路径或 `run.py` 统一入口解决。
 
 ## 下一步
 
-- 给 README 加一个“项目结构”小节，列出每个文件的职责
-- 考虑把 `FAILURE_KEYWORDS` 和 `retry_count` 的阈值做成可配置参数
-- 给手写版和 LangGraph 版加一个统一的命令行入口，自动选择 venv 的 Python
+- 把 `FAILURE_KEYWORDS` 和 `retry_count` 的阈值做成可配置参数
+- 给项目加一个简单的 GitHub Actions 工作流，每次 push 自动跑 `test_tools.py`
+- 考虑把 `tools_common.py` 的 `get_current_time` 重试次数也做成可配置
