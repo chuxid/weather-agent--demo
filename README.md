@@ -6,7 +6,7 @@
 
 用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
 
-两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。
+两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
 
 ## 怎么运行
 
@@ -16,6 +16,8 @@
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 运行 `weather _agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出
 4. 运行单元测试：`python test_tools.py`
+
+注意：`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，PowerShell 里的 `python` 指向系统 Python 3.14。跑 `langgraph_demo.py` 时用 venv 的完整路径：`& "C:\Users\s2044\PycharmProjects\PyCharmHome\.venv\Scripts\python.exe" langgraph_demo.py`。
 
 ## 技术点
 
@@ -49,6 +51,7 @@
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行，不再写死 `if/elif` 分支
 - LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表，与手写版的 `TOOLS` 注册表结构对齐
+- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器和 `FAILURE_KEYWORDS`。`weather _agent.py` 和 `langgraph_demo.py` 都从共享模块导入，改一处逻辑两边生效；LangGraph 版保留 `@tool` 和 `@log_tool` 装饰器，函数体委托给共享模块的别名函数
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`，与手写版结构对齐
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
@@ -129,9 +132,10 @@
 - **`get_weather` 的 URL 被误改成 `wttr.in.in`**：导致工具返回 DNS 解析失败，触发 `retry_condition` 的“检测到工具失败，返回 retry”。改回 `wttr.in` 后恢复正常。
 - **测试最初依赖真实 API**：7 个测试跑 20 多秒，且外部接口波动会导致失败；只用 mock 覆盖 `test_normal_city` 时其余测试仍在真实调用，耗时 18 秒。把全部测试改为 `@patch("requests.get")` + `MagicMock` 后，8 个测试耗时降到 0.002 秒。
 - **手写版重试路径未触发兜底**：把 wttr.in 地址改错后，agent 看到“域名解析失败”判断不可重试，直接给出失败回答，`retry_count` 只累计 1 次。这和 LangGraph 版“retry 回到 agent 但 agent 选择直接回答”的行为一致；要让兜底触发可把 `retry_count >= 2` 临时改成 `>= 1` 验证。
+- **PowerShell 的 `python` 与 PyCharm venv 不一致**：PowerShell 里的 `python` 指向系统 Python 3.14，`langchain_openai` 和 `langgraph` 只装在 PyCharm 项目的 venv 里，直接 `python langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langchain_openai'`。用 venv 的完整路径 `& "C:\Users\s2044\PycharmProjects\PyCharmHome\.venv\Scripts\python.exe" langgraph_demo.py` 运行解决。
 
 ## 下一步
 
-- 把两个版本的公共工具函数抽到一个共享模块，避免重复定义
 - 给 README 加一个“项目结构”小节，列出每个文件的职责
 - 考虑把 `FAILURE_KEYWORDS` 和 `retry_count` 的阈值做成可配置参数
+- 给手写版和 LangGraph 版加一个统一的命令行入口，自动选择 venv 的 Python
