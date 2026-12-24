@@ -6,7 +6,7 @@
 
 用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
 
-两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
+两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数和可配置常量抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
 
 ## 项目结构
 
@@ -15,10 +15,11 @@
 | `weather_agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
 | `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、可配置阈值常量 |
-| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支 |
+| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
+| `test_agent.py` | 集成测试：mock 天气数据，真实调用一次 DeepSeek，验证 `run_agent` 完整链路；CI 无 Key 时自动跳过 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
 | `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
-| `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` |
+| `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py` |
 
 ## 怎么运行
 
@@ -28,6 +29,7 @@
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版
 4. 运行单元测试：`python test_tools.py`
+5. 运行集成测试：`python test_agent.py`（需要环境变量里有 Key）
 
 也可以直接运行 `weather_agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出。
 
@@ -37,13 +39,13 @@
 - 用 JSON Schema 描述工具参数，模型输出结构化的 `tool_calls`
 - 通过 `tool_call_id` 将工具结果与模型请求对应
 - 支持多工具调用：模型可在同一轮请求多个工具，代码遍历 `msg.tool_calls` 逐个执行
-- 设置最大轮数（`range(5)`）作为终止条件
-- 手写版 `run_agent` 增加工具调用次数上限（`tool_call_count > 5` 时提前返回），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
-- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含“超时/出错/没有数据/失败/无法解析”等特征词时计数，累计到 `MAX_RETRIES`（默认 2）次返回固定兜底回答
+- 设置最大轮数（`MAX_LOOP_ITERATIONS = 5`）作为终止条件
+- 手写版 `run_agent` 增加工具调用次数上限（`MAX_TOOL_CALLS = 5`），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
+- 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含失败特征词时计数，累计到 `MAX_RETRIES`（默认 2）次返回固定兜底回答
 - 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
-- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS` 轮完整对话，保证工具请求与结果不被拆散
+- 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS`（默认 3）轮完整对话，保证工具请求与结果不被拆散
 - 通过临时拼接 system 消息（`[system] + messages`）约束模型行为，不修改持久历史；system 提示要求未指定货币对时必须追问，禁止自行补全或推算
 - 汇率工具描述明确要求使用 ISO 4217 三字母代码，实测“美元兑人民币”时模型正确填写 `USD/CNY`
 - `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言
@@ -56,22 +58,23 @@
 - LangGraph 版在 `tools` 和 `agent` 之间加入 `retry_condition` 条件边：检测最后一条 tool 消息是否含失败特征词，命中且当前轮工具调用次数未到 `MAX_TOOL_CALLS_BEFORE_GIVE_UP`（默认 4）时返回 `retry` 回到 agent 重试，次数耗尽则走 `give_up` 节点返回固定兜底回答
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
-- `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名，返回当地时间和星期；实测北京与纽约相差 13 小时
+- `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名，返回当地时间和星期；带 `MAX_RETRIES` 次重试
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败，未编造天气数据
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行
 - LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表
-- 抽出 `tools_common.py` 共享模块，包含三个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`）、`log_tool` 装饰器、`FAILURE_KEYWORDS`，以及可配置阈值常量 `MAX_RETRIES = 2` 和 `MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4`。两个版本都从这里导入，改一处常量两边生效
+- 抽出 `tools_common.py` 共享模块，包含三个纯函数、`log_tool` 装饰器、`FAILURE_KEYWORDS`，以及可配置阈值常量：`MAX_RETRIES = 2`、`MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4`、`MAX_ROUNDS = 3`、`MAX_LOOP_ITERATIONS = 5`、`MAX_TOOL_CALLS = 5`。两个版本都从这里导入，改一处常量两边生效
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API，API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`
-- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s，不依赖外部 API 可用性
+- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
+- `test_agent.py` 集成测试：mock 天气数据，真实调用一次 DeepSeek 验证 `run_agent` 完整链路；用 `@unittest.skipIf` 判断环境变量，无 Key 时自动跳过，使 CI 也能“跑”这个测试
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
-- 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py`
-- 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证；这是 CI 跑通的关键修复
+- 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py`
+- 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 
 ## LangGraph 对照实现
@@ -154,12 +157,14 @@
 - **PyCharm 终端自动激活 `.venv`**：即使删了 `HomeFiles\.venv`，PyCharm 终端仍显示 `(.venv)`，因为 `Settings → Tools → Terminal → 激活 virtualenv` 默认勾选。取消勾选并重开终端后，提示符不再带 venv。
 - **PyCharm 删除 `.venv` 后弹窗报错**：删掉 `HomeFiles\.venv` 后 PyCharm 找不到旧解释器路径，弹窗“未找到环境”。把项目解释器改为系统 Python 或重新配置后解决。
 - **GitHub Actions 的 Node.js 20 弃用警告**：`actions/checkout@v4`、`actions/setup-python@v5` 会提示 Node 20 弃用，但不影响测试结果，可忽略。
-- **PyCharm 里的 venv 与系统 Python 不一致**：直接点 PyCharm 运行 `langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langgraph'`，因为 `HomeFiles\.venv` 里没装；而 `python run.py langgraph` 会用 `PyCharmHome\.venv`（有依赖）。这是环境不一致导致的，用统一入口或给对应 venv 装包解决。
-- **把硬编码阈值抽成配置常量**：`retry_count >= 2` 和 `tool_count >= 4` 原本写死在两个文件里，修改阈值要动两处。抽到 `tools_common.py` 的 `MAX_RETRIES` 和 `MAX_TOOL_CALLS_BEFORE_GIVE_UP` 后，两个版本统一引用。注意 `weather_agent.py` 导入 `MAX_RETRIES` 时漏写会报 `NameError`，补上导入即解决。
-- **抽共享模块时丢了 `get_current_time` 的重试逻辑**：`langgraph_demo.py` 原来有 `for attempt in range(2)` 的重试，抽到 `tools_common.py` 后没保留，两个版本的时间查询都不再重试。后续需要在共享模块里补回。
+- **PyCharm 里的 venv 与系统 Python 不一致**：直接点 PyCharm 运行 `langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langgraph'`，因为 `HomeFiles\.venv` 里没装；而 `python run.py langgraph` 会用 `PyCharmHome\.venv`（有依赖）。用统一入口或给对应 venv 装包解决。
+- **把硬编码阈值抽成配置常量**：`retry_count >= 2` 和 `tool_count >= 4` 原本写死在两个文件里，修改阈值要动两处。抽到 `tools_common.py` 的 `MAX_RETRIES` 和 `MAX_TOOL_CALLS_BEFORE_GIVE_UP` 后，两个版本统一引用。
+- **抽共享模块时丢了 `get_current_time` 的重试逻辑**：`langgraph_demo.py` 原来有 `for attempt in range(2)` 的重试，抽到 `tools_common.py` 后没保留，两个版本的时间查询都不再重试。后续在共享模块里补回了基于 `MAX_RETRIES` 的重试。
+- **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。最后改成只 mock `requests.get`、让模型走真实 API，断言改为检查回答里包含工具返回的关键词。CI 环境没有 Key，用 `@unittest.skipIf` 根据环境变量自动跳过集成测试。
+- **测试方法签名与装饰器不匹配**：删掉 `@patch("weather_agent.OpenAI")` 后函数签名还留着 `mock_openai` 参数，报 `TypeError: takes 2 positional arguments but 3 were given`。删掉多余参数后解决。
 
 ## 下一步
 
-- 给 `tools_common.py` 的 `get_current_time` 补回重试逻辑（之前抽模块时丢了）
-- 给项目加一个更完整的集成测试（比如用 mock 模拟一次完整的 `run_agent` 流程）
-- 把 `MAX_ROUNDS`（历史保留轮数）和循环次数上限也做成可配置常量
+- 给项目加一个简单的 README 徽章，显示 CI 状态
+- 把 `test_agent.py` 的 mock 模型方案再试一次（用 `patch.object` 替换模块属性），让它也能在 CI 里完整跑
+- 考虑把两个版本的公共图结构/循环结构也抽成共享模块
