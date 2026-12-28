@@ -1,5 +1,6 @@
 # 天气查询 Agent（手写工具调用循环）
 
+[![Run Tests](https://github.com/chuxid/weather-agent--demo/actions/workflows/test.yml/badge.svg)](https://github.com/chuxid/weather-agent--demo/actions/workflows/test.yml)
 这个项目记录了我从零手写 Agent 工具调用循环，到用 LangGraph 对照实现，再到扩展为多工具、多轮对话、带规划节点、计划校验和重试机制的 Agent 的完整过程。每个技术点后面都有对应的真实调试记录。
 
 ## 项目做什么
