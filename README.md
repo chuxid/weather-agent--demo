@@ -1,6 +1,7 @@
 # 天气查询 Agent（手写工具调用循环）
 
 [![Run Tests](https://github.com/chuxid/weather-agent--demo/actions/workflows/test.yml/badge.svg)](https://github.com/chuxid/weather-agent--demo/actions/workflows/test.yml)
+
 这个项目记录了我从零手写 Agent 工具调用循环，到用 LangGraph 对照实现，再到扩展为多工具、多轮对话、带规划节点、计划校验和重试机制的 Agent 的完整过程。每个技术点后面都有对应的真实调试记录。
 
 ## 项目做什么
@@ -17,7 +18,7 @@
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
 | `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、可配置阈值常量 |
 | `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
-| `test_agent.py` | 集成测试：mock 天气数据，真实调用一次 DeepSeek，验证 `run_agent` 完整链路；CI 无 Key 时自动跳过 |
+| `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
 | `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
 | `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py` |
@@ -30,7 +31,7 @@
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版
 4. 运行单元测试：`python test_tools.py`
-5. 运行集成测试：`python test_agent.py`（需要环境变量里有 Key）
+5. 运行集成测试：`python test_agent.py`
 
 也可以直接运行 `weather_agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出。
 
@@ -72,11 +73,12 @@
 - LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API，API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`
 - `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
-- `test_agent.py` 集成测试：mock 天气数据，真实调用一次 DeepSeek 验证 `run_agent` 完整链路；用 `@unittest.skipIf` 判断环境变量，无 Key 时自动跳过，使 CI 也能“跑”这个测试
+- `test_agent.py` 集成测试：用 `patch.object(weather_agent, "OpenAI", ...)` mock 模型客户端、构造两轮假响应（第一轮请求工具，第二轮给最终回答），mock 天气数据，验证 `run_agent` 完整链路；完全离线可跑，耗时 0.001s
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
 - 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py`
 - 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
+- README 添加 CI 状态徽章，每次 push 后可直观看到工作流是否通过
 
 ## LangGraph 对照实现
 
@@ -161,11 +163,11 @@
 - **PyCharm 里的 venv 与系统 Python 不一致**：直接点 PyCharm 运行 `langgraph_demo.py` 报 `ModuleNotFoundError: No module named 'langgraph'`，因为 `HomeFiles\.venv` 里没装；而 `python run.py langgraph` 会用 `PyCharmHome\.venv`（有依赖）。用统一入口或给对应 venv 装包解决。
 - **把硬编码阈值抽成配置常量**：`retry_count >= 2` 和 `tool_count >= 4` 原本写死在两个文件里，修改阈值要动两处。抽到 `tools_common.py` 的 `MAX_RETRIES` 和 `MAX_TOOL_CALLS_BEFORE_GIVE_UP` 后，两个版本统一引用。
 - **抽共享模块时丢了 `get_current_time` 的重试逻辑**：`langgraph_demo.py` 原来有 `for attempt in range(2)` 的重试，抽到 `tools_common.py` 后没保留，两个版本的时间查询都不再重试。后续在共享模块里补回了基于 `MAX_RETRIES` 的重试。
-- **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。最后改成只 mock `requests.get`、让模型走真实 API，断言改为检查回答里包含工具返回的关键词。CI 环境没有 Key，用 `@unittest.skipIf` 根据环境变量自动跳过集成测试。
+- **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。改用 `patch.object(weather_agent, "OpenAI", return_value=mock_client)` 在 `with` 块内替换模块属性，mock 生效，测试耗时 0.001 秒。
 - **测试方法签名与装饰器不匹配**：删掉 `@patch("weather_agent.OpenAI")` 后函数签名还留着 `mock_openai` 参数，报 `TypeError: takes 2 positional arguments but 3 were given`。删掉多余参数后解决。
 
 ## 下一步
 
-- 给项目加一个简单的 README 徽章，显示 CI 状态
-- 把 `test_agent.py` 的 mock 模型方案再试一次（用 `patch.object` 替换模块属性），让它也能在 CI 里完整跑
-- 考虑把两个版本的公共图结构/循环结构也抽成共享模块
+- 给项目加一个简单的 LICENSE 文件
+- 把两个版本的公共图结构/循环结构也抽成共享模块
+- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
