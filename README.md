@@ -22,6 +22,7 @@
 | `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
 | `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
+| `CHANGELOG.md` | 变更记录：`[Unreleased]` 和 `[1.0.0]` 的改动说明 |
 | `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py` |
 | `LICENSE` | MIT 许可证 |
 
@@ -212,7 +213,7 @@ plan_validator 检测到：[]
 
 ## 版本
 
-当前稳定版：`v1.0.0`（多工具 Agent 完整版）。发布说明见 [Releases](https://github.com/chuxid/weather-agent--demo/releases)。
+当前稳定版：`v1.0.0`（多工具 Agent 完整版）。发布说明见 [Releases](https://github.com/chuxid/weather-agent--demo/releases)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下一步
 
