@@ -165,6 +165,10 @@
 - **抽共享模块时丢了 `get_current_time` 的重试逻辑**：`langgraph_demo.py` 原来有 `for attempt in range(2)` 的重试，抽到 `tools_common.py` 后没保留，两个版本的时间查询都不再重试。后续在共享模块里补回了基于 `MAX_RETRIES` 的重试。
 - **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。改用 `patch.object(weather_agent, "OpenAI", return_value=mock_client)` 在 `with` 块内替换模块属性，mock 生效，测试耗时 0.001 秒。
 - **测试方法签名与装饰器不匹配**：删掉 `@patch("weather_agent.OpenAI")` 后函数签名还留着 `mock_openai` 参数，报 `TypeError: takes 2 positional arguments but 3 were given`。删掉多余参数后解决。
+- 
+## 许可证
+
+本项目采用 MIT 许可证。
 
 ## 下一步
 
