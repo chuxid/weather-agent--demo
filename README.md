@@ -123,6 +123,7 @@ plan_validator 检测到：[]
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 - README 添加 CI 状态徽章和 Release 徽章，每次 push 后可直观看到工作流是否通过
 - 添加 MIT 许可证，并发布 `v1.0.0` Release
+- 提示词常量也集中到共享模块：SHARED_SYSTEM_PROMPT（两个版本公共约束）、PLANNER_PROMPT（规划器提示词）、PLAN_VALIDATOR_PROMPT（计划校验器提示词），改提示词只需动 tools_common.py 一处。
 
 ## LangGraph 对照实现
 
