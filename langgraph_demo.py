@@ -14,7 +14,7 @@ from tools_common import (
     log_tool,
     FAILURE_KEYWORDS,
     MAX_TOOL_CALLS_BEFORE_GIVE_UP,
-    MAX_TOOL_CALLS,
+    MAX_TOOL_CALLS,SHARED_SYSTEM_PROMPT
 )
 
 # ========== 1. 工具定义区 ==========
@@ -110,8 +110,7 @@ def plan_validator(state: MessagesState):
 
 def agent_node(state: MessagesState):
     system_msg = {"role": "system",
-                  "content": "当用户询问汇率但没有指定货币对时，"
-                             "必须先追问具体货币，不得自行假设或补全。"
+                  "content": SHARED_SYSTEM_PROMPT +
                              "请按照上一条消息中的计划执行查询。"
                              "禁止在回答中输出任何工具调用语法或 XML 标记，"
                              "只通过 tool_calls 字段调用工具"}

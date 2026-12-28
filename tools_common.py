@@ -2,6 +2,10 @@ import requests
 import time
 import functools
 
+SHARED_SYSTEM_PROMPT = (
+    "当用户询问汇率但没有指定货币对时，必须先追问具体货币，不得自行假设或补全。"
+    "对于涉及多个城市或多个查询的复杂问题，先简要列出你打算查询的内容，再调用工具。"
+)
 FAILURE_KEYWORDS = ["超时", "出错", "没有数据", "失败", "无法解析"]
 MAX_RETRIES = 2
 MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4
