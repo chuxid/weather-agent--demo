@@ -67,8 +67,7 @@ def planner_node(state: MessagesState):
         "不要给出最终答案，不要编造数据。如果用户的问题已经明确了查询对象，"
         "直接列出对应的查询步骤即可。"
         "注意：当前只有三个工具可用——查询天气、查询当前时间、查询两种货币之间的汇率。"
-        "只列出这三个工具能完成的步骤，不要规划历史走势、中间价、离岸汇率、"
-        "银行牌价等工具不支持的内容。"
+        "只列出这三个工具能完成的步骤。"
         "你的输出只会被程序当作纯文本读取，不要输出任何尖括号或XML样式的标记"
         }
     response = planner_llm.invoke([plan_prompt] + state["messages"])
@@ -89,15 +88,20 @@ def plan_validator(state: MessagesState):
     last = state["messages"][-1].content
     check_prompt = {"role": "system", "content":
         "你是计划校验器。判断下面的查询计划是否只包含以下三个工具能完成的内容："
-        "查询天气、查询当前时间、查询两种货币之间的汇率。"
+        "查询天气（get_weather）、查询当前时间（get_current_time）、查询两种货币之间的汇率（get_exchange_rate）。"
+        "请把计划拆成步骤，每一步标注它对应的工具名；如果某一步没有对应工具，tool 设为 null。"
+        "返回 JSON：{\"feasible\": true/false, \"unsupported_steps\": [\"...\"], \"plan_steps\": [{\"step\": \"...\", \"tool\": \"get_weather\"}]}。"
         "如果计划中包含这三个工具做不到的内容（如历史走势、中间价、离岸汇率、银行牌价、汇率影响因素等），"
-        "返回 JSON：{\"feasible\": false, \"unsupported_steps\": [\"...\"]}；"
-        "否则返回 {\"feasible\": true, \"unsupported_steps\": []}。只返回 JSON，不要其他文字。"}
+        "把对应步骤放进 unsupported_steps，feasible 设为 false。只返回 JSON，不要其他文字。"}
     check_response = planner_llm.invoke([check_prompt, {"role": "user", "content": last}])
     try:
         result = json.loads(check_response.content)
-        if not result.get("feasible", True):
-            note = {"role": "system", "content": f"计划中包含工具不支持的内容（{', '.join(result.get('unsupported_steps', []))}），请忽略这些步骤，只执行可用工具能完成的查询。"}
+        unsupported = list(result.get("unsupported_steps", []))
+        for step in result.get("plan_steps", []):
+            if step.get("tool") is None:
+                unsupported.append(step.get("step", ""))
+        if not result.get("feasible", True) or unsupported:
+            note = {"role": "system", "content": f"计划中包含工具不支持的内容（{', '.join(unsupported)}），请忽略这些步骤，只执行可用工具能完成的查询。"}
             return {"messages": [note]}
     except json.JSONDecodeError:
         pass
