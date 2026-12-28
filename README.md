@@ -9,7 +9,7 @@
 
 用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
 
-两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数和可配置常量抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
+两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数、可配置常量和公共 system 提示抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
 
 ## 项目结构
 
@@ -17,7 +17,7 @@
 |------|------|
 | `weather_agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
-| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、可配置阈值常量 |
+| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、可配置阈值常量 |
 | `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
 | `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
@@ -95,6 +95,7 @@ plan_validator 检测到：[]
 - `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤
 - `planner_node` 增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；过滤后为空时使用兜底计划
 - 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，从纯关键词检测扩展为模型判断 + 关键词兜底：用 `planner_llm` 判断计划是否只包含三个工具能完成的内容，返回 JSON `{feasible, unsupported_steps}`；JSON 解析失败时回退到关键词检测
+- `plan_validator` 进一步要求模型把计划拆成 `plan_steps` 并标注每步对应的工具名（`get_weather`、`get_current_time`、`get_exchange_rate`），`tool` 为 `null` 的步骤算作不支持；实测 planner 把“中间价、离岸汇率、历史走势”写成“说明无法查询”的描述性步骤时，模型不会把它标成 `tool: null`，校验器不触发，属于预期行为
 - `agent_node` 也增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；截断后为空则返回“抱歉，我暂时无法完成这个查询”
 - `limited_tools_condition` 改为按当前轮统计：只数最后一条 human 消息之后的 tool 消息，避免 `checkpointer` 模式下历史累积误触发上限
 - LangGraph 版在 `tools` 和 `agent` 之间加入 `retry_condition` 条件边：检测最后一条 tool 消息是否含失败特征词，命中且当前轮工具调用次数未到 `MAX_TOOL_CALLS_BEFORE_GIVE_UP`（默认 4）时返回 `retry` 回到 agent 重试，次数耗尽则走 `give_up` 节点返回固定兜底回答
@@ -105,7 +106,8 @@ plan_validator 检测到：[]
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行
 - LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表
-- 抽出 `tools_common.py` 共享模块，包含三个纯函数、`log_tool` 装饰器、`FAILURE_KEYWORDS`，以及可配置阈值常量：`MAX_RETRIES = 2`、`MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4`、`MAX_ROUNDS = 3`、`MAX_LOOP_ITERATIONS = 5`、`MAX_TOOL_CALLS = 5`。两个版本都从这里导入，改一处常量两边生效
+- 抽出 `tools_common.py` 共享模块，包含三个纯函数、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`，以及可配置阈值常量：`MAX_RETRIES = 2`、`MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4`、`MAX_ROUNDS = 3`、`MAX_LOOP_ITERATIONS = 5`、`MAX_TOOL_CALLS = 5`。两个版本都从这里导入，改一处常量两边生效
+- 抽出 `SHARED_SYSTEM_PROMPT` 作为两个版本公共的 system 提示：手写版 `SYSTEM_PROMPT` 直接引用它，LangGraph 版的 `agent_node` 在此基础上追加“按计划执行”“禁止输出工具调用语法”等专属约束
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
@@ -120,7 +122,6 @@ plan_validator 检测到：[]
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 - README 添加 CI 状态徽章和 Release 徽章，每次 push 后可直观看到工作流是否通过
 - 添加 MIT 许可证，并发布 `v1.0.0` Release
-- 抽出 SHARED_SYSTEM_PROMPT 作为两个版本公共的 system 提示：手写版 SYSTEM_PROMPT 直接引用它，LangGraph 版的 agent_node 在此基础上追加“按计划执行”“禁止输出工具调用语法”等专属约束。改公共约束只需改一处。
 
 ## LangGraph 对照实现
 
@@ -140,7 +141,7 @@ plan_validator 检测到：[]
 
 **planner 节点实验**：在 `agent` 之前加入 `planner_node`，强制模型先输出查询计划再执行。与仅靠 system 提示相比，节点约束实现了显式的“先规划再执行”。
 
-**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制。
+**plan_validator 节点实验**：在 `planner` 和 `agent` 之间加入 `plan_validator`，从纯关键词检测扩展为模型判断 + 关键词兜底。实测用户明确要求查“中间价和离岸汇率、历史走势”时，planner 仍会把部分越界内容写进计划，`plan_validator` 检测到并触发，agent 最终只查了即时汇率、如实说明了限制。后续增加 `plan_steps` 和 `tool: null` 检查，但计划只写“说明无法查询 X”这类描述性步骤时，校验器不会触发，属于预期行为。
 
 **工具失败与重试实验**：临时把 wttr.in 地址改为不存在的域名，模拟工具失败。手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败。LangGraph 版触发 `retry_condition` 的“检测到工具失败，返回 retry”，agent 看到失败结果后如实回答；把重试上限临时改为 1 后触发“重试耗尽，返回 give_up”，返回固定兜底回答。
 
@@ -207,6 +208,7 @@ plan_validator 检测到：[]
 - **抽共享模块时丢了 `get_current_time` 的重试逻辑**：`langgraph_demo.py` 原来有 `for attempt in range(2)` 的重试，抽到 `tools_common.py` 后没保留，两个版本的时间查询都不再重试。后续在共享模块里补回了基于 `MAX_RETRIES` 的重试。
 - **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。改用 `patch.object(weather_agent, "OpenAI", return_value=mock_client)` 在 `with` 块内替换模块属性，mock 生效，测试耗时 0.001 秒。
 - **测试方法签名与装饰器不匹配**：删掉 `@patch("weather_agent.OpenAI")` 后函数签名还留着 `mock_openai` 参数，报 `TypeError: takes 2 positional arguments but 3 were given`。删掉多余参数后解决。
+- **`plan_validator` 的 `tool: null` 检查对“说明无法查询”不触发**：planner 把“中间价、离岸汇率、历史走势”写成“说明工具无法查询”的描述性步骤时，模型不会把它标成 `tool: null`，校验器不触发，属于预期行为——planner 第一层约束已经收敛，校验器是兜底。
 
 ## 版本
 
@@ -215,8 +217,8 @@ plan_validator 检测到：[]
 ## 下一步
 
 - 把两个版本的公共图结构/循环结构也抽成共享模块
-- 考虑把 `plan_validator` 的关键词检测扩展为更通用的“计划可行性检查”
-- 给项目加一个简单的 GitHub Release 标签
+- 考虑给项目加一个简单的 GitHub Release 标签
+- 给项目加一个简单的 LICENSE 说明（如果还没加）
 
 ## 许可证
 
