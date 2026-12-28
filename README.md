@@ -120,6 +120,7 @@ plan_validator 检测到：[]
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 - README 添加 CI 状态徽章和 Release 徽章，每次 push 后可直观看到工作流是否通过
 - 添加 MIT 许可证，并发布 `v1.0.0` Release
+- 抽出 SHARED_SYSTEM_PROMPT 作为两个版本公共的 system 提示：手写版 SYSTEM_PROMPT 直接引用它，LangGraph 版的 agent_node 在此基础上追加“按计划执行”“禁止输出工具调用语法”等专属约束。改公共约束只需改一处。
 
 ## LangGraph 对照实现
 
