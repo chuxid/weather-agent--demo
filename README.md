@@ -7,9 +7,9 @@
 
 ## 项目做什么
 
-用户提问时，模型会判断是否需要调用工具。目前支持三个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
+用户提问时，模型会判断是否需要调用工具。目前支持四个工具：`get_weather` 查询天气，`get_current_time` 查询当前时间，`get_exchange_rate` 查询两种货币之间的汇率，`calculate` 计算数学表达式。模型可以在一轮里同时请求多个工具，代码执行后将结果回传，模型再基于结果生成自然语言回答。手写版和 LangGraph 版均支持多轮对话，并对过长的历史按轮裁剪以缓解上下文干扰。通过 system 提示约束模型在信息不完整时必须追问、不得自行推算。LangGraph 版增加了 `planner` 节点、`plan_validator` 节点和 `retry_condition` 条件边；手写版也增加了 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 重试兜底。
 
-两个版本的三个工具均已接入真实数据源：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数、可配置常量和公共 system 提示抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
+两个版本的三个外部数据源工具均已接入真实 API：天气（wttr.in）、时区（timeapi.io）、汇率（frankfurter）；另有一个本地的 `calculate` 计算器工具。API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不硬编码在代码中。工具函数、可配置常量和公共 system 提示抽到了共享模块 `tools_common.py`，两个版本都从这里导入。
 
 ## 项目结构
 
@@ -17,7 +17,7 @@
 |------|------|
 | `weather_agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
-| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、`PLANNER_PROMPT`、`PLAN_VALIDATOR_PROMPT`、可配置阈值常量 |
+| `tools_common.py` | 共享工具模块：四个纯函数（天气、时间、汇率、计算器）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、`PLANNER_PROMPT`、`PLAN_VALIDATOR_PROMPT`、可配置阈值常量 |
 | `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
 | `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
 | `test_agent_langgraph.py` | LangGraph 版集成测试：mock 模型客户端和天气数据，验证完整图链路，完全离线可跑 |
@@ -28,7 +28,6 @@
 | `.gitignore` | 忽略 `__pycache__`、`.venv`、`.idea`、`.env` 等 |
 | `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行三个测试文件 |
 | `LICENSE` | MIT 许可证 |
-
 
 ## 怎么运行
 
@@ -81,6 +80,14 @@ plan_validator 检测到：[]
 [工具日志] get_weather | 参数：{'city': '北京'} | 耗时：0.06s | 结果：天气查询出错：HTTPSConnectionPool(host='llll.in', port=443)...
 最终回答：抱歉，天气查询工具出错了，没能获取到北京天气数据。错误原因是天气服务域名解析失败，这属于服务端问题，不会自行估算或编造数据。
 
+### 计算器工具
+
+你：帮我算一下 (23 + 45) * 2
+第 1 轮，tool_calls 是否为 None：False
+[工具日志] calculate | 参数：{'expression': '(23 + 45) * 2'} | 耗时：0.00s | 结果：(23 + 45) * 2 = 136
+第 2 轮，tool_calls 是否为 None：True
+最终回答：(23 + 45) × 2 = **136**
+
 ## 技术点
 
 - 手写工具调用循环，未使用 LangChain、LangGraph 等框架
@@ -90,7 +97,7 @@ plan_validator 检测到：[]
 - 设置最大轮数（`MAX_LOOP_ITERATIONS = 5`）作为终止条件
 - 手写版 `run_agent` 增加工具调用次数上限（`MAX_TOOL_CALLS = 5`），与 LangGraph 版的 `limited_tools_condition` 按当前轮统计工具调用次数的逻辑对齐
 - 手写版 `run_agent` 增加 `FAILURE_KEYWORDS` 失败检测和 `retry_count` 计数器：工具返回含失败特征词时计数，累计到 `MAX_RETRIES`（默认 2）次返回固定兜底回答
-- 支持三个工具（天气、时间、汇率），模型可根据问题在同一轮请求多个不同工具
+- 支持四个工具（天气、时间、汇率、计算器），模型可根据问题在同一轮请求多个不同工具
 - 汇率工具带方向性参数，模型能正确理解“人民币兑欧元”应填为 `CNY → EUR`
 - 支持多轮对话：`messages` 在 `while` 循环外初始化，跨轮保留完整历史（含工具调用请求和结果），模型能基于上下文理解指代
 - 历史裁剪按轮进行：找出所有用户消息的位置，保留最近 `MAX_ROUNDS`（默认 3）轮完整对话，保证工具请求与结果不被拆散
@@ -98,38 +105,40 @@ plan_validator 检测到：[]
 - 汇率工具描述明确要求使用 ISO 4217 三字母代码，实测“美元兑人民币”时模型正确填写 `USD/CNY`
 - `planner` 提示词明确禁止输出工具调用语法和 XML 标记，实测计划输出为纯自然语言
 - `planner` 提示词明确禁止追问和确认动作，实测“美元兑人民币汇率”时 agent 直接调用汇率工具，不再追问口径
-- `planner` 提示词明确列出三个工具的能力范围，约束只规划现有工具能完成的步骤
+- `planner` 提示词明确列出四个工具的能力范围，约束只规划现有工具能完成的步骤
 - `planner_node` 增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；过滤后为空时使用兜底计划
-- 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，从纯关键词检测扩展为模型判断 + 关键词兜底：用 `planner_llm` 判断计划是否只包含三个工具能完成的内容，返回 JSON `{feasible, unsupported_steps}`；JSON 解析失败时回退到关键词检测
-- `plan_validator` 进一步要求模型把计划拆成 `plan_steps` 并标注每步对应的工具名（`get_weather`、`get_current_time`、`get_exchange_rate`），`tool` 为 `null` 的步骤算作不支持；实测 planner 把“中间价、离岸汇率、历史走势”写成“说明无法查询”的描述性步骤时，模型不会把它标成 `tool: null`，校验器不触发，属于预期行为
+- 在 `planner` 和 `agent` 之间加入 `plan_validator` 节点，从纯关键词检测扩展为模型判断 + 关键词兜底：用 `planner_llm` 判断计划是否只包含四个工具能完成的内容，返回 JSON `{feasible, unsupported_steps}`；JSON 解析失败时回退到关键词检测
+- `plan_validator` 进一步要求模型把计划拆成 `plan_steps` 并标注每步对应的工具名（`get_weather`、`get_current_time`、`get_exchange_rate`、`calculate`），`tool` 为 `null` 的步骤算作不支持；实测 planner 把“中间价、离岸汇率、历史走势”写成“说明无法查询”的描述性步骤时，模型不会把它标成 `tool: null`，校验器不触发，属于预期行为
 - `agent_node` 也增加输出过滤：检测到 `<｜｜DSML｜｜` 标记时截断到标记之前；截断后为空则返回“抱歉，我暂时无法完成这个查询”
 - `limited_tools_condition` 改为按当前轮统计：只数最后一条 human 消息之后的 tool 消息，避免 `checkpointer` 模式下历史累积误触发上限
 - LangGraph 版在 `tools` 和 `agent` 之间加入 `retry_condition` 条件边：检测最后一条 tool 消息是否含失败特征词，命中且当前轮工具调用次数未到 `MAX_TOOL_CALLS_BEFORE_GIVE_UP`（默认 4）时返回 `retry` 回到 agent 重试，次数耗尽则走 `give_up` 节点返回固定兜底回答
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
 - `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名，返回当地时间和星期；带 `MAX_RETRIES` 次重试
+- `calculate` 计算器工具（纯本地，字符白名单 + `eval` 禁用内建函数）
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败，未编造天气数据
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行
 - LangGraph 版也用 `TOOL_REGISTRY` 列表记录工具名、函数对象、描述，`tools = [t["func"] for t in TOOL_REGISTRY]` 自动生成工具列表
-- 抽出 `tools_common.py` 共享模块，包含三个纯函数、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`，以及可配置阈值常量：`MAX_RETRIES = 2`、`MAX_TOOL_CALLS_BEFORE_GIVE_UP = 4`、`MAX_ROUNDS = 3`、`MAX_LOOP_ITERATIONS = 5`、`MAX_TOOL_CALLS = 5`。两个版本都从这里导入，改一处常量两边生效
+- 抽出 `tools_common.py` 共享模块，包含四个纯函数（`get_weather`、`get_current_time`、`get_exchange_rate`、`calculate`）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、`PLANNER_PROMPT`、`PLAN_VALIDATOR_PROMPT`，以及可配置阈值常量
 - 抽出 `SHARED_SYSTEM_PROMPT` 作为两个版本公共的 system 提示：手写版 `SYSTEM_PROMPT` 直接引用它，LangGraph 版的 `agent_node` 在此基础上追加“按计划执行”“禁止输出工具调用语法”等专属约束
 - 手写版代码按三块分区整理：`1. 工具定义区`、`2. 提示词配置区`、`3. 循环与运行区`
 - LangGraph 版也按三块分区整理：`1. 工具定义区`、`2. 提示词与节点配置区`、`3. 图构建与运行区`
 - 两个版本的工具调用都加了日志：手写版在 `run_agent` 里打印，LangGraph 版通过 `@log_tool` 装饰器打印，格式均为 `[工具日志] 工具名 | 参数 | 耗时 | 结果摘要`
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中
-- LangGraph 版三个 `@tool` 函数已与手写版同步为真实 API，API Key 同样改为环境变量读取
+- LangGraph 版四个 `@tool` 函数已与手写版同步（三个真实 API + 一个本地计算器），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`
-- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
+- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个外部工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
 - `test_agent.py` 集成测试：用 `patch.object(weather_agent, "OpenAI", ...)` mock 模型客户端、构造两轮假响应（第一轮请求工具，第二轮给最终回答），mock 天气数据，验证 `run_agent` 完整链路；完全离线可跑，耗时 0.001s
 - 新增 `test_agent_langgraph.py`：用 `patch.object` mock `planner_llm` 和 `llm`，验证 LangGraph 版完整图链路；CI 设置 `DEEPSEEK_API_KEY: "dummy-key-for-ci"` 让 `ChatOpenAI` 初始化不报 `Missing credentials`
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
-- 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py`
+- 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py`、`test_agent.py` 和 `test_agent_langgraph.py`
 - 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 - README 添加 CI 状态徽章和 Release 徽章，每次 push 后可直观看到工作流是否通过
 - 添加 MIT 许可证，并发布 `v1.0.0` Release
 - `PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 也抽到 `tools_common.py`，LangGraph 版的 `planner_node` 和 `plan_validator` 直接引用常量，改提示词只需动 `tools_common.py` 一处
+- 新增 `calculate` 计算器工具，验证 `TOOLS` 注册表和 `TOOL_REGISTRY` 的可复用性：加工具只需写纯函数并在注册表加一项，两个版本同时生效；同时发现提示词常量和工具注册是两处独立维护，加工具需同步更新 `PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 里的工具列表
 
 ## LangGraph 对照实现
 
@@ -141,7 +150,7 @@ plan_validator 检测到：[]
 
 **轮数上限实验**：通过自定义条件边 `limited_tools_condition`，统计 `role == "tool"` 的消息数，达到上限时返回 `END`。将上限临时设为 1 时，观察到模型在完成一次工具调用后无法进入“再决策”步骤，与手写版本 `range(1)` 的提前终止行为一致。后续发现 `checkpointer` 模式下按整个会话统计会误触发，改为按当前轮统计。
 
-**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐，且三个工具均已接入真实 API。
+**多轮对话与工具对齐**：LangGraph 版本支持多轮对话，工具集已与手写版对齐（三个外部 API 工具 + 一个本地计算器）。
 
 **system 提示与按轮裁剪同步**：LangGraph 版已同步 system 提示和按轮裁剪，在四轮测试中（北京、上海、温州天气 → 汇率呢）行为与手写版一致。
 
@@ -187,7 +196,7 @@ plan_validator 检测到：[]
 - **`planner_node` 输出工具调用标记**：在 planner 提示中明确禁止工具调用语法和 XML 标记后，输出变为纯自然语言，但偶发。
 - **模型在工具失败时自行推算**：加入“不得自行推算或补全”的 system 提示后，模型如实返回“没有数据”。
 - **`planner` 过度规划导致 agent 追问口径**：在 planner 提示中明确禁止追问后，agent 恢复直接调用工具。
-- **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出三个工具的能力边界后，planner 只输出可执行步骤。
+- **`planner` 规划工具不支持的内容**：在 planner 提示中明确列出工具能力边界后，planner 只输出可执行步骤。
 - **`git pull` 时 vim 编辑器不可用**：可用 `git commit -m "merge"` 手动完成合并提交。
 - **`run_agent` 里 `return` 缩进错误**：`return` 写在 `for` 循环内部导致第一轮就返回，`final_answer` 为 `None`。
 - **`planner` 和 `agent` 偶发输出 `<｜｜DSML｜｜` 工具调用标记**：加强提示词并加输出过滤后有所缓解。
@@ -217,6 +226,7 @@ plan_validator 检测到：[]
 - **集成测试里 `patch("weather_agent.OpenAI")` 不生效**：动态加载模块后 patch 目标没有命中，`OpenAI is mock? False`。改用 `patch.object(weather_agent, "OpenAI", return_value=mock_client)` 在 `with` 块内替换模块属性，mock 生效，测试耗时 0.001 秒。
 - **测试方法签名与装饰器不匹配**：删掉 `@patch("weather_agent.OpenAI")` 后函数签名还留着 `mock_openai` 参数，报 `TypeError: takes 2 positional arguments but 3 were given`。删掉多余参数后解决。
 - **`plan_validator` 的 `tool: null` 检查对“说明无法查询”不触发**：planner 把“中间价、离岸汇率、历史走势”写成“说明工具无法查询”的描述性步骤时，模型不会把它标成 `tool: null`，校验器不触发，属于预期行为——planner 第一层约束已经收敛，校验器是兜底。
+- **加工具时提示词常量没同步**：注册了 `calculate` 后，`PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 里还写着“只有三个工具可用”，planner 输出“三个工具都无法完成计算”。同步更新两处提示词里的工具列表后恢复正常。
 
 ## 版本
 
@@ -226,7 +236,7 @@ plan_validator 检测到：[]
 
 - 把两个版本的公共图结构/循环结构也抽成共享模块
 - 考虑给 `plan_validator` 加一个“重试后仍无法执行则直接 give_up”的分支
-- 给项目加一个简单的使用场景扩展（比如查快递、查股票），验证 `TOOLS` 注册表和共享模块的可复用性
+- 给 `calculate` 补充非法输入测试（如非法字符、括号不匹配），纳入 `test_tools.py`
 
 ## 许可证
 
