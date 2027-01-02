@@ -17,6 +17,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run tests
+        env:
+          DEEPSEEK_API_KEY: "dummy-key-for-ci"
         run: |
           python test_tools.py
           python test_agent.py
+          python test_agent_langgraph.py
