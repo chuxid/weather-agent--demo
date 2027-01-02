@@ -230,7 +230,7 @@ plan_validator 检测到：[]
 
 ## 版本
 
-当前稳定版：`v1.0.0`（多工具 Agent 完整版）。发布说明见 [Releases](https://github.com/chuxid/weather-agent--demo/releases)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前稳定版：`v1.1.0`（计算器工具与工程化完善）。发布说明见 [Releases](https://github.com/chuxid/weather-agent--demo/releases)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下一步
 
