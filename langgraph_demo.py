@@ -11,6 +11,7 @@ from tools_common import (
     get_weather as _get_weather,
     get_current_time as _get_current_time,
     get_exchange_rate as _get_exchange_rate,
+    calculate as _calculate,
     log_tool,
     FAILURE_KEYWORDS,
     MAX_TOOL_CALLS_BEFORE_GIVE_UP,
@@ -42,10 +43,17 @@ def get_exchange_rate(
     """查询两种货币之间的汇率。参数必须使用 ISO 4217 三字母货币代码，例如 USD、CNY、EUR、JPY，不要使用中文货币名称。如果工具返回没有数据，必须如实告知用户，不得自行推算。"""
     return _get_exchange_rate(from_currency, to_currency)
 
+@tool
+@log_tool
+def calculate(expression: str) -> str:
+    """计算数学表达式，比如 (23 + 45) * 2。只能用数字和 + - * / ( ) . 和空格"""
+    return _calculate(expression)
+
 TOOL_REGISTRY = [
     {"name": "get_weather", "func": get_weather, "description": "查询指定城市的天气"},
     {"name": "get_current_time", "func": get_current_time, "description": "查询指定时区的当前时间"},
     {"name": "get_exchange_rate", "func": get_exchange_rate, "description": "查询两种货币之间的汇率"},
+    {"name": "calculate", "func": calculate, "description": "计算数学表达式"},
 ]
 tools = [t["func"] for t in TOOL_REGISTRY]
 

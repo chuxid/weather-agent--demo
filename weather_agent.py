@@ -2,8 +2,7 @@ from openai import OpenAI
 import json
 import os
 import time
-from tools_common import get_weather, get_current_time, get_exchange_rate, FAILURE_KEYWORDS, MAX_RETRIES, MAX_ROUNDS, MAX_LOOP_ITERATIONS, MAX_TOOL_CALLS
-
+from tools_common import get_weather, get_current_time, get_exchange_rate, calculate, FAILURE_KEYWORDS, MAX_RETRIES, MAX_ROUNDS, MAX_LOOP_ITERATIONS, MAX_TOOL_CALLS
 
 # ========== 1. 工具定义区 ==========
 def register_tool(name, func, description, parameters):
@@ -58,6 +57,18 @@ TOOLS = [
                 "to_currency": {"type": "string", "description": "目标货币代码，如 CNY"}
             },
             "required": ["from_currency", "to_currency"]
+        }
+    ),
+    register_tool(
+        "calculate",
+        calculate,
+        "计算数学表达式，比如 (23 + 45) * 2",
+        {
+            "type": "object",
+            "properties": {
+                "expression": {"type": "string", "description": "数学表达式，只能用数字和 + - * / ( ) . 和空格"}
+            },
+            "required": ["expression"]
         }
     ),
 ]
