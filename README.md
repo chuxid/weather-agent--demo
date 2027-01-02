@@ -17,15 +17,16 @@
 |------|------|
 | `weather_agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
-| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、可配置阈值常量 |
+| `tools_common.py` | 共享工具模块：三个纯函数（天气、时间、汇率）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、`PLANNER_PROMPT`、`PLAN_VALIDATOR_PROMPT`、可配置阈值常量 |
 | `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
 | `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
+| `test_agent_langgraph.py` | LangGraph 版集成测试：mock 模型客户端和天气数据，验证完整图链路，完全离线可跑 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
 | `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
 | `CHANGELOG.md` | 变更记录：`[Unreleased]` 和 `[1.0.0]` 的改动说明 |
-| `.gitignore` | 忽略 `__pycache__`、`.venv`、`.idea`、`.env` 等 |
 | `requirements.txt` | 依赖清单：`openai`、`requests`、`langgraph`、`langchain-openai` |
-| `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py` |
+| `.gitignore` | 忽略 `__pycache__`、`.venv`、`.idea`、`.env` 等 |
+| `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行三个测试文件 |
 | `LICENSE` | MIT 许可证 |
 
 
@@ -38,6 +39,7 @@
 3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版
 4. 运行单元测试：`python test_tools.py`
 5. 运行集成测试：`python test_agent.py`
+6. 运行 LangGraph 版集成测试：`python test_agent_langgraph.py`（需要 venv 里有 `langgraph` 和 `langchain-openai`）
 
 也可以直接运行 `weather_agent.py` 或 `langgraph_demo.py`，输入问题后回车；输入 `exit` 退出。
 
@@ -120,13 +122,14 @@ plan_validator 检测到：[]
 - 添加独立的启动说明 `SETUP.md`
 - `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
 - `test_agent.py` 集成测试：用 `patch.object(weather_agent, "OpenAI", ...)` mock 模型客户端、构造两轮假响应（第一轮请求工具，第二轮给最终回答），mock 天气数据，验证 `run_agent` 完整链路；完全离线可跑，耗时 0.001s
+- 新增 `test_agent_langgraph.py`：用 `patch.object` mock `planner_llm` 和 `llm`，验证 LangGraph 版完整图链路；CI 设置 `DEEPSEEK_API_KEY: "dummy-key-for-ci"` 让 `ChatOpenAI` 初始化不报 `Missing credentials`
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
 - 添加 GitHub Actions 工作流 `.github/workflows/test.yml`，push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py`
 - 将 `OpenAI` 客户端初始化从 `weather_agent.py` 模块顶层移入 `run_agent`，避免导入模块时触发认证
 - 两个版本的主循环都加 `if __name__ == "__main__":` 保护，模块被导入时不会启动交互循环
 - README 添加 CI 状态徽章和 Release 徽章，每次 push 后可直观看到工作流是否通过
 - 添加 MIT 许可证，并发布 `v1.0.0` Release
-- 提示词常量也集中到共享模块：SHARED_SYSTEM_PROMPT（两个版本公共约束）、PLANNER_PROMPT（规划器提示词）、PLAN_VALIDATOR_PROMPT（计划校验器提示词），改提示词只需动 tools_common.py 一处。
+- `PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 也抽到 `tools_common.py`，LangGraph 版的 `planner_node` 和 `plan_validator` 直接引用常量，改提示词只需动 `tools_common.py` 一处
 
 ## LangGraph 对照实现
 
@@ -222,8 +225,8 @@ plan_validator 检测到：[]
 ## 下一步
 
 - 把两个版本的公共图结构/循环结构也抽成共享模块
-- 考虑给项目加一个简单的 GitHub Release 标签
-- 给项目加一个简单的 LICENSE 说明（如果还没加）
+- 考虑给 `plan_validator` 加一个“重试后仍无法执行则直接 give_up”的分支
+- 给项目加一个简单的使用场景扩展（比如查快递、查股票），验证 `TOOLS` 注册表和共享模块的可复用性
 
 ## 许可证
 
