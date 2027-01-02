@@ -23,8 +23,11 @@
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
 | `SETUP.md` | 启动说明：依赖安装、环境变量设置、运行命令、常见问题对照 |
 | `CHANGELOG.md` | 变更记录：`[Unreleased]` 和 `[1.0.0]` 的改动说明 |
+| `.gitignore` | 忽略 `__pycache__`、`.venv`、`.idea`、`.env` 等 |
+| `requirements.txt` | 依赖清单：`openai`、`requests`、`langgraph`、`langchain-openai` |
 | `.github/workflows/test.yml` | GitHub Actions 工作流：push 到 main 或 PR 时自动运行 `test_tools.py` 和 `test_agent.py` |
 | `LICENSE` | MIT 许可证 |
+
 
 ## 怎么运行
 
