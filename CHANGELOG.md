@@ -4,8 +4,12 @@
 
 ### Added
 - `plan_validator` 增加 `plan_steps` 和 `tool: null` 检查，把计划拆成步骤并标注对应工具
-- `SHARED_SYSTEM_PROMPT` 抽到 `tools_common.py`，两个版本公共约束统一
-
+- `SHARED_SYSTEM_PROMPT` 抽到 `tools_common.py`，手写版直接引用，LangGraph 版在其基础上追加专属约束
+- `PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 抽到 `tools_common.py`，LangGraph 版的 `planner_node` 和 `plan_validator` 直接引用常量
+- `test_agent_langgraph.py`：LangGraph 版离线集成测试，mock 模型和工具，验证 `planner → plan_validator → agent → tools → agent` 完整链路
+- `.gitignore` 和 `requirements.txt`：清理已跟踪的 `.idea`、`__pycache__`，依赖统一从 `requirements.txt` 安装
+- CI 加入 `test_agent_langgraph.py`，并设置 `DEEPSEEK_API_KEY: "dummy-key-for-ci"` 让模块能初始化
+- 
 ## [1.0.0] - 2026-12-28
 
 ### Added
