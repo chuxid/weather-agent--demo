@@ -33,7 +33,7 @@
 
 详细步骤见 [SETUP.md](SETUP.md)，包括依赖安装、环境变量设置、两个脚本的运行命令和常见问题对照。简要版：
 
-1. 安装依赖：`pip install openai requests`（LangGraph 版还需 `pip install langgraph langchain-openai`）
+1. 安装依赖：`pip install -r requirements.txt`
 2. 设置环境变量：`[Environment]::SetEnvironmentVariable("DEEPSEEK_API_KEY", "sk-你的key", "User")`，然后重启终端
 3. 统一入口：`python run.py handwritten` 运行手写版，`python run.py langgraph` 运行 LangGraph 版
 4. 运行单元测试：`python test_tools.py`
