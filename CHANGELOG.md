@@ -11,7 +11,7 @@
 - CI 加入 `test_agent_langgraph.py`，并设置 `DEEPSEEK_API_KEY: "dummy-key-for-ci"` 让模块能初始化
 - 新增 `calculate` 计算器工具（纯本地，字符白名单 + `eval` 禁用内建函数），手写版和 LangGraph 版均已注册
 - `PLANNER_PROMPT` 和 `PLAN_VALIDATOR_PROMPT` 工具列表更新为四个工具（加入 `calculate`）
-- `calculate` 非法输入处理：表达式只允许数字和 `+ - * / ( ) . ` 及空格，非法字符返回提示
+- `test_tools.py` 补充 `calculate` 计算器的正常和非法输入测试（非法字符、语法错误、括号不匹配），测试数从 8 增至 12
 
 ## [1.0.0] - 2026-12-28
 

@@ -18,7 +18,7 @@
 | `weather_agent.py` | 手写版 Agent：工具注册表、`run_agent` 循环、多轮对话与历史裁剪、失败检测与重试兜底 |
 | `langgraph_demo.py` | LangGraph 对照版：`planner` → `plan_validator` → `agent` → `tools` 图结构，`checkpointer` 管理状态，`retry_condition` 和 `give_up` 节点 |
 | `tools_common.py` | 共享工具模块：四个纯函数（天气、时间、汇率、计算器）、`log_tool` 装饰器、`FAILURE_KEYWORDS`、`SHARED_SYSTEM_PROMPT`、`PLANNER_PROMPT`、`PLAN_VALIDATOR_PROMPT`、可配置阈值常量 |
-| `test_tools.py` | 单元测试：8 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，不依赖外部 API |
+| `test_tools.py` | 单元测试：12 个测试，用 `unittest.mock` 替换 `requests.get`，覆盖正常、异常、超时分支，以及 `calculate` 的正常和非法输入，不依赖外部 API |
 | `test_agent.py` | 集成测试：mock 模型客户端和天气数据，验证 `run_agent` 完整链路，完全离线可跑 |
 | `test_agent_langgraph.py` | LangGraph 版集成测试：mock 模型客户端和天气数据，验证完整图链路，完全离线可跑 |
 | `run.py` | 统一命令行入口：`python run.py handwritten` 或 `python run.py langgraph`，自动选择 venv 的 Python |
@@ -115,7 +115,7 @@ plan_validator 检测到：[]
 - `get_weather` 接入 wttr.in 真实天气接口，返回天气描述、温度、湿度；处理了超时和异常返回
 - `get_exchange_rate` 接入 frankfurter 真实汇率接口，返回汇率和数据日期；处理超时和异常返回
 - `get_current_time` 接入 timeapi.io 真实时区接口，参数改为 IANA 时区名，返回当地时间和星期；带 `MAX_RETRIES` 次重试
-- `calculate` 计算器工具（纯本地，字符白名单 + `eval` 禁用内建函数）
+- `calculate` 计算器工具（纯本地，字符白名单 + `eval` 禁用内建函数），支持正常计算，非法字符、语法错误、括号不匹配时返回友好错误
 - 工具失败行为对照：临时把 wttr.in 地址改为不存在的域名，手写版和 LangGraph 版均在工具返回错误后如实告知用户查询失败，未编造天气数据
 - 代码结构整理：将 system 提示抽为 `SYSTEM_PROMPT` 变量，Agent 循环封装为 `run_agent(user_input, messages)` 函数
 - 用 `register_tool` 和 `TOOLS` 列表统一管理工具函数与 schema，新增工具只需注册一项，`run_agent` 通过查表执行
@@ -128,7 +128,7 @@ plan_validator 检测到：[]
 - API Key 通过环境变量 `DEEPSEEK_API_KEY` 读取，不再硬编码在代码中
 - LangGraph 版四个 `@tool` 函数已与手写版同步（三个真实 API + 一个本地计算器），API Key 同样改为环境变量读取
 - 添加独立的启动说明 `SETUP.md`
-- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个外部工具构造假的 JSON 响应，覆盖正常、异常、超时分支（共 8 个测试），运行耗时 0.002s
+- `test_tools.py` 用 `unittest.mock.patch` 替换 `requests.get`，为三个外部工具构造假的 JSON 响应，覆盖正常、异常、超时分支；`calculate` 作为纯本地函数直接测试正常和非法输入（共 12 个测试），运行耗时 0.002s
 - `test_agent.py` 集成测试：用 `patch.object(weather_agent, "OpenAI", ...)` mock 模型客户端、构造两轮假响应（第一轮请求工具，第二轮给最终回答），mock 天气数据，验证 `run_agent` 完整链路；完全离线可跑，耗时 0.001s
 - 新增 `test_agent_langgraph.py`：用 `patch.object` mock `planner_llm` 和 `llm`，验证 LangGraph 版完整图链路；CI 设置 `DEEPSEEK_API_KEY: "dummy-key-for-ci"` 让 `ChatOpenAI` 初始化不报 `Missing credentials`
 - 添加统一命令行入口 `run.py`，接受 `handwritten` 或 `langgraph` 参数，自动检测并使用 PyCharm venv 的 Python 启动对应脚本
@@ -236,7 +236,7 @@ plan_validator 检测到：[]
 
 - 把两个版本的公共图结构/循环结构也抽成共享模块
 - 考虑给 `plan_validator` 加一个“重试后仍无法执行则直接 give_up”的分支
-- 给 `calculate` 补充非法输入测试（如非法字符、括号不匹配），纳入 `test_tools.py`
+- 发布 `v1.1.0`：包含 `calculate` 工具、LangGraph 集成测试、依赖管理和提示词常量抽取等迭代
 
 ## 许可证
 
