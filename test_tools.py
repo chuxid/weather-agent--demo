@@ -93,6 +93,22 @@ class TestExchangeRateTool(unittest.TestCase):
         result = weather_agent.get_exchange_rate("XXX", "YYY")
         self.assertIn("没有", result)
 
+class TestCalculateTool(unittest.TestCase):
+    def test_normal_expression(self):
+        result = weather_agent.calculate("(23 + 45) * 2")
+        self.assertIn("136", result)
+
+    def test_invalid_characters(self):
+        result = weather_agent.calculate("__import__('os').system('dir')")
+        self.assertIn("只能包含", result)
+
+    def test_syntax_error(self):
+        result = weather_agent.calculate("1 + * 2")
+        self.assertIn("计算出错", result)
+
+    def test_unbalanced_parentheses(self):
+        result = weather_agent.calculate("(1 + 2")
+        self.assertIn("计算出错", result)
 
 if __name__ == "__main__":
     unittest.main()
