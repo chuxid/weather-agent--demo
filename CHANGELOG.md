@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-03
+
 ### Added
 - `plan_validator` 增加 `plan_steps` 和 `tool: null` 检查，把计划拆成步骤并标注对应工具
 - `SHARED_SYSTEM_PROMPT` 抽到 `tools_common.py`，手写版直接引用，LangGraph 版在其基础上追加专属约束
